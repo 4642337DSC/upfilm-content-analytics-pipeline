@@ -442,6 +442,7 @@ export function buildUpdatePayloads(cfg, rows, yt, fb, ig, tt) {
     tt.results.forEach(function (r) {
       var props = entryFor(r.row);
       props[cfg.TT_FIELD_NAME] = { number: r.views };
+      if (r.url) props['TikTok URL'] = { url: r.url };
       setNum(props, 'TT Likes', r.likes);
       setNum(props, 'TT Comments', r.comments);
       setNum(props, 'TT Shares', r.shares);
