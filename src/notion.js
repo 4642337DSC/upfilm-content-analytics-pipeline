@@ -2,6 +2,19 @@ import { fetchJson } from './http.js';
 import { NOTION_VERSION, TEXT_MATCH_THRESHOLD, TEXT_MARGIN } from './config.js';
 import { dateKeyInTz } from './util.js';
 
+// Concurrent Notion writers (tried 3, reasoning that Notion's documented
+// ~3 req/sec average "should" tolerate 3 workers) burst well past that
+// average, because each worker fires its next request the instant the last
+// one resolves with no pacing between them - confirmed live on isogreen's
+// ~150-row sync: 46 writes hit rate_limited, and the cascade got bad enough
+// that a *later*, unrelated Notion query (buildDashboard's own read) also
+// got rate-limited and threw, silently killing that run's dashboard rebuild
+// (sync.js's try/catch logged it and moved on, so the job still reported
+// "success" - the live site just quietly kept serving the previous day's
+// build). Every write loop in this file is therefore strictly sequential,
+// via writeManyWithRetry below, which paces each request instead of relying
+// on a worker-count limit.
+
 function notionHeaders(cfg) {
   return {
     'Content-Type': 'application/json',
@@ -40,8 +53,9 @@ export function parseNotionRow(page) {
   var youtubeUrl = props['YouTube URL'] ? props['YouTube URL'].url : null;
   var tiktokUrl = props['TikTok URL'] ? props['TikTok URL'].url : null;
   var instagramUrl = props['Instagram URL'] ? props['Instagram URL'].url : null;
+  var facebookUrl = props['Facebook URL'] ? props['Facebook URL'].url : null;
   var thumbnailUrl = extractThumbnailUrl(props['Thumbnail']);
-  return { pageId: page.id, name: name, cod: cod, text: text, postDate: dateStart, youtubeUrl: youtubeUrl, tiktokUrl: tiktokUrl, instagramUrl: instagramUrl, thumbnailUrl: thumbnailUrl };
+  return { pageId: page.id, name: name, cod: cod, text: text, postDate: dateStart, youtubeUrl: youtubeUrl, tiktokUrl: tiktokUrl, instagramUrl: instagramUrl, facebookUrl: facebookUrl, thumbnailUrl: thumbnailUrl };
 }
 
 export function extractThumbnailUrl(prop) {
@@ -84,7 +98,24 @@ export function extractCod(prop) {
 async function notionWrite(url, options, label) {
   var maxAttempts = 4;
   for (var attempt = 1; attempt <= maxAttempts; attempt++) {
-    var result = await fetchJson(url, options);
+    var result;
+    try {
+      result = await fetchJson(url, options);
+    } catch (e) {
+      // Notion (or a proxy in front of it) occasionally answers a write with
+      // a non-JSON body - an HTML error page from a transient 5xx - which
+      // used to throw straight out of JSON.parse with no try/catch anywhere
+      // above it, crashing the whole writeUpdates loop and losing every
+      // remaining page's write for that sync run. Treat it the same as a
+      // rate-limited response: retry with backoff, then give up loudly.
+      if (attempt < maxAttempts) {
+        console.log('Notion write got a non-JSON response (' + label + '), retrying: ' + e.message);
+        await new Promise(function (resolve) { setTimeout(resolve, attempt * 800); });
+        continue;
+      }
+      console.log('Notion write failed (' + label + '): ' + e.message);
+      return null;
+    }
     if (!result || result.object !== 'error') return result;
     if (result.code === 'rate_limited' && attempt < maxAttempts) {
       await new Promise(function (resolve) { setTimeout(resolve, attempt * 800); });
@@ -130,10 +161,58 @@ export async function queryNotionDatabase(cfg, databaseId, payload) {
   });
 }
 
+function sleep(ms) {
+  return new Promise(function (resolve) { setTimeout(resolve, ms); });
+}
+
+// notionWrite's own per-request retries (4 attempts, ~0.8-3.2s backoff) can
+// still exhaust and give up even at concurrency 1, because nothing paces the
+// *next* write - each one fires the instant the last resolved, still
+// bursting past Notion's ~3 req/sec average once a client has more than a
+// couple hundred rows/months/days to write in one run (see
+// NOTION_WRITE_CONCURRENCY's comment above). Confirmed live: a different
+// handful of writes failed with "You have been rate limited" on every day's
+// run, across every write loop in this file (per-video Shorts updates,
+// Monthly/Daily Views upserts, follower snapshots) - not just the one that
+// happened to be reported. A write that exhausts notionWrite's retries there
+// almost always isn't broken, just unlucky - it happened to run while the
+// limit was hot. Silently dropping it meant a freshly-matched video's very
+// first Views write (or a day's Monthly/Daily Views rollup) could vanish for
+// the rest of the run, only reappearing whatever day it later got lucky.
+var NOTION_WRITE_PACING_MS = 350;
+
+// Shared by every "loop of Notion writes" call site in this file
+// (writeUpdates, writeMonthlyViews, writeDailyViews, syncAudience's follower
+// snapshots) - paces sequential writes and gives anything that still fails
+// (rate-limited through all of notionWrite's own retries) one more attempt
+// after the rest of the batch has had time to clear, instead of dropping it
+// for the run. `writeFn(item)` performs the write (and, where applicable,
+// its own preceding find-existing-row lookup) and returns notionWrite's
+// result; `describe(item)` is only used for the log line.
+export async function writeManyWithRetry(items, writeFn, describe) {
+  var failed = [];
+  for (var i = 0; i < items.length; i++) {
+    var result = await writeFn(items[i]);
+    if (!result || result.object === 'error') failed.push(items[i]);
+    await sleep(NOTION_WRITE_PACING_MS);
+  }
+  if (!failed.length) return;
+  console.log('Retrying ' + failed.length + ' Notion write(s) that hit the rate limit: ' + failed.map(describe).join(', '));
+  await sleep(3000);
+  for (var j = 0; j < failed.length; j++) {
+    var item = failed[j];
+    var result2 = await writeFn(item);
+    if (!result2 || result2.object === 'error') {
+      console.log('Notion write still failing after retry pass (' + describe(item) + ') - giving up for this run.');
+    }
+    await sleep(NOTION_WRITE_PACING_MS);
+  }
+}
+
 // Upserts one row per { "YYYY-MM": views } entry into MONTHLY_VIEWS_DATABASE_ID.
 // Shared by every platform's monthly sync (youtube/facebook/instagram/tiktok).
 export async function writeMonthlyViews(cfg, platform, source, monthlyMap) {
-  for (var monthKey of Object.keys(monthlyMap)) {
+  await writeManyWithRetry(Object.keys(monthlyMap), async function (monthKey) {
     var views = monthlyMap[monthKey];
     var monthStart = monthKey + '-01';
     var existingId = await findMonthlyViewsRow(cfg, platform, monthStart);
@@ -145,12 +224,8 @@ export async function writeMonthlyViews(cfg, platform, source, monthlyMap) {
       'Source': { select: { name: source } },
       'Synced At': { date: { start: new Date().toISOString() } }
     };
-    if (existingId) {
-      await updateNotionPage(cfg, existingId, props);
-    } else {
-      await createNotionPage(cfg, cfg.MONTHLY_VIEWS_DATABASE_ID, props);
-    }
-  }
+    return existingId ? updateNotionPage(cfg, existingId, props) : createNotionPage(cfg, cfg.MONTHLY_VIEWS_DATABASE_ID, props);
+  }, function (monthKey) { return platform + ' · ' + monthKey; });
 }
 
 export async function findMonthlyViewsRow(cfg, platform, monthStart) {
@@ -172,7 +247,7 @@ export async function findMonthlyViewsRow(cfg, platform, monthStart) {
 // "Total views" KPI with real per-day numbers instead of a post-date-filtered
 // lifetime-total estimate. See src/dailyViews.js.
 export async function writeDailyViews(cfg, platform, source, dailyMap) {
-  for (var dateKey of Object.keys(dailyMap)) {
+  await writeManyWithRetry(Object.keys(dailyMap), async function (dateKey) {
     var views = dailyMap[dateKey];
     var existingId = await findDailyViewsRow(cfg, platform, dateKey);
     var props = {
@@ -183,12 +258,8 @@ export async function writeDailyViews(cfg, platform, source, dailyMap) {
       'Source': { select: { name: source } },
       'Synced At': { date: { start: new Date().toISOString() } }
     };
-    if (existingId) {
-      await updateNotionPage(cfg, existingId, props);
-    } else {
-      await createNotionPage(cfg, cfg.DAILY_VIEWS_DATABASE_ID, props);
-    }
-  }
+    return existingId ? updateNotionPage(cfg, existingId, props) : createNotionPage(cfg, cfg.DAILY_VIEWS_DATABASE_ID, props);
+  }, function (dateKey) { return platform + ' · ' + dateKey; });
 }
 
 export async function findDailyViewsRow(cfg, platform, dateKey) {
@@ -219,20 +290,16 @@ export async function writeFollowerSnapshot(cfg, platform, dateKey, followers) {
     'Followers': { number: followers },
     'Synced At': { date: { start: new Date().toISOString() } }
   };
-  if (existingId) {
-    await updateNotionPage(cfg, existingId, props);
-  } else {
-    await createNotionPage(cfg, cfg.FOLLOWER_SNAPSHOTS_DATABASE_ID, props);
-  }
+  return existingId ? updateNotionPage(cfg, existingId, props) : createNotionPage(cfg, cfg.FOLLOWER_SNAPSHOTS_DATABASE_ID, props);
 }
 
 // Bulk sibling of writeFollowerSnapshot, for backfilling a whole
 // { "YYYY-MM-DD": followers } map at once - see
 // scripts/backfill-follower-history.js.
 export async function writeFollowerSnapshots(cfg, platform, dailyMap) {
-  for (var dateKey of Object.keys(dailyMap)) {
-    await writeFollowerSnapshot(cfg, platform, dateKey, dailyMap[dateKey]);
-  }
+  await writeManyWithRetry(Object.keys(dailyMap), function (dateKey) {
+    return writeFollowerSnapshot(cfg, platform, dateKey, dailyMap[dateKey]);
+  }, function (dateKey) { return platform + ' · ' + dateKey; });
 }
 
 export async function findFollowerSnapshotRow(cfg, platform, dateKey) {
@@ -247,6 +314,35 @@ export async function findFollowerSnapshotRow(cfg, platform, dateKey) {
   });
   if (data.object === 'error' || !data.results || !data.results.length) return null;
   return data.results[0].id;
+}
+
+// Every snapshot for one platform, ascending by date, as
+// [{ date: "YYYY-MM-DD", value: <number> }]. Rows with no numeric Followers
+// value are dropped. Used by src/audience.js to find the newest precise
+// anchor for the YouTube subscriber reconstruction, and by the history
+// backfill for the same.
+export async function fetchFollowerSnapshots(cfg, platform) {
+  if (!cfg.FOLLOWER_SNAPSHOTS_DATABASE_ID) return [];
+  var out = [];
+  var cursor = null;
+  do {
+    var payload = {
+      filter: { property: 'Platform', select: { equals: platform } },
+      sorts: [{ property: 'Date', direction: 'ascending' }],
+      page_size: 100
+    };
+    if (cursor) payload.start_cursor = cursor;
+    var data = await queryNotionDatabase(cfg, cfg.FOLLOWER_SNAPSHOTS_DATABASE_ID, payload);
+    if (data.object === 'error') throw new Error('Follower Snapshots query failed: ' + data.message);
+    (data.results || []).forEach(function (page) {
+      var props = page.properties;
+      var date = props['Date'] && props['Date'].date ? props['Date'].date.start : null;
+      var value = props['Followers'] ? props['Followers'].number : null;
+      if (date && typeof value === 'number') out.push({ date: date.slice(0, 10), value: value });
+    });
+    cursor = data.has_more ? data.next_cursor : null;
+  } while (cursor);
+  return out;
 }
 
 // ===== Matching (shared across platforms) =====
@@ -455,7 +551,7 @@ export function buildUpdatePayloads(cfg, rows, yt, fb, ig, tt) {
 
 export async function writeUpdates(cfg, rows, yt, fb, ig, tt) {
   var byPage = buildUpdatePayloads(cfg, rows, yt, fb, ig, tt);
-  for (var pageId of Object.keys(byPage)) {
-    await updateNotionPage(cfg, pageId, byPage[pageId]);
-  }
+  await writeManyWithRetry(Object.keys(byPage), function (pageId) {
+    return updateNotionPage(cfg, pageId, byPage[pageId]);
+  }, function (pageId) { return pageId; });
 }

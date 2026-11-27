@@ -36,7 +36,11 @@ export function buildDashboardRow(cfg, page, thumbMap) {
     postDate,
     link,
     richTextToString(props['Transcript']) || null,
-    thumbMap[cod] || null
+    thumbMap[cod] || null,
+    ytLink,
+    fbLink,
+    igLink,
+    ttLink
   ];
 }
 
@@ -171,7 +175,7 @@ export async function fetchDashboardRows(cfg, thumbMap) {
     cursor = data.has_more ? data.next_cursor : null;
   } while (cursor);
 
-  // Appended onto the fixed 10-element row (rather than folded into
+  // Appended onto the fixed 14-element row (rather than folded into
   // buildDashboardRow) since these two flags depend on the Video Analysis
   // DB, which is only fetched here, after every dashboard row already
   // exists - same "row[1]" cod-matching this function already does for
@@ -340,10 +344,19 @@ export async function buildDashboard(cfg, thumbMap, outDir) {
   var rowsResult = await fetchDashboardRows(cfg, thumbMap);
   var rows = rowsResult.rows;
   var videoDetails = rowsResult.details;
-  var audience = await fetchDashboardAudience(cfg);
-  var monthly = await fetchDashboardMonthlyViews(cfg);
-  var daily = await fetchDashboardDailyViews(cfg);
-  var followerSnapshots = await fetchDashboardFollowerSnapshots(cfg);
+  // Each of these hits a paginated Notion query that can throw mid-loop on
+  // a transient failure (observed: a rate limit on page 2+ of Follower
+  // Snapshots) - caught locally, same reasoning as longFormRows below, so
+  // one flaky chart data source doesn't abort the whole dashboard rebuild
+  // and leave the previous day's stale index.html silently in place.
+  var audience = {};
+  try { audience = await fetchDashboardAudience(cfg); } catch (e) { console.log('Audience dashboard fetch failed: ' + e); }
+  var monthly = { yt: {}, fb: {}, ig: {}, tt: {} };
+  try { monthly = await fetchDashboardMonthlyViews(cfg); } catch (e) { console.log('Monthly views dashboard fetch failed: ' + e); }
+  var daily = { yt: {}, fb: {}, ig: {} };
+  try { daily = await fetchDashboardDailyViews(cfg); } catch (e) { console.log('Daily views dashboard fetch failed: ' + e); }
+  var followerSnapshots = { yt: {}, fb: {}, ig: {}, tt: {} };
+  try { followerSnapshots = await fetchDashboardFollowerSnapshots(cfg); } catch (e) { console.log('Follower snapshots dashboard fetch failed: ' + e); }
   // Empty array (not omitted) when disabled, so the template's embedded
   // `var LONG_FORM = ...;` is always valid JS/JSON for every client,
   // including Isogreen, which has no Long Form database. Caught locally

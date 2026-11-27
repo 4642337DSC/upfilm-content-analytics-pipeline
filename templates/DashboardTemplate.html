@@ -116,6 +116,13 @@
 
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
+  /* Safety net: no matter what forces a descendant wider than the
+     viewport (a min-content that outgrows its grid/flex track, a
+     text-scaling accessibility setting inflating font metrics beyond
+     what a desktop test catches), the page itself never gains a
+     horizontal scrollbar - the offending content clips instead of
+     dragging the whole layout sideways. */
+  html { overflow-x: hidden; }
   body {
     background: var(--bg);
     color: var(--ink);
@@ -364,7 +371,12 @@
      breakdown/Channel benchmarks) - collapses to one column under the
      existing 860px mobile breakpoint, same as .kpi-grid. */
   .card-row { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; margin-bottom: 22px; }
-  .card-row > .card { margin-bottom: 0; }
+  /* Grid items default to min-width:auto, so a card whose content has a
+     large min-content width (the benchmarks table's min-width:760px, the
+     month-list's minmax(225px,...) columns) would otherwise refuse to
+     shrink below that width - ballooning the card past its 1fr track and
+     dragging the whole page into horizontal overflow on mobile. */
+  .card-row > .card { margin-bottom: 0; min-width: 0; }
   @media (max-width: 860px) { .card-row { grid-template-columns: 1fr; } }
   /* Groups title+note so a header can also carry a "Show all" button
      without the button splitting away from the title via space-between. */
@@ -618,7 +630,7 @@
   }
   .show-more-btn:hover { background: var(--surface-2); color: var(--ink); }
   .show-more-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  /* The table's 10 nowrap-cell columns are always wider than a mobile
+  /* The table's many nowrap-cell columns are always wider than a mobile
      viewport - auto (not visible) keeps the horizontal scroll contained to
      this box instead of blowing out the whole page's layout. */
   .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--border); border-radius: 10px; }
@@ -634,6 +646,17 @@
   @media (min-width: 861px) {
     .table-scroll { scrollbar-width: none; -ms-overflow-style: none; }
     .table-scroll::-webkit-scrollbar { display: none; }
+    /* The assumption above doesn't hold inside the "Every short"/"Every
+       Long" popup: .list-modal-panel caps at 900px regardless of screen
+       width, so with this many columns the table needs to scroll on any
+       desktop screen - hiding the scrollbar there left zero cue that more
+       columns exist off to the right (confirmed: read as the table being
+       cut off/broken, not as scrollable). Restore a real, thin one just
+       for tables inside this modal. */
+    .list-modal-panel .table-scroll { scrollbar-width: thin; -ms-overflow-style: auto; }
+    .list-modal-panel .table-scroll::-webkit-scrollbar { display: block; height: 8px; }
+    .list-modal-panel .table-scroll::-webkit-scrollbar-track { background: transparent; }
+    .list-modal-panel .table-scroll::-webkit-scrollbar-thumb { background: var(--border-2); border-radius: 999px; }
   }
   table { min-width: 720px; }
   table { border-collapse: collapse; width: 100%; table-layout: auto; }
@@ -801,6 +824,12 @@
     z-index: 50;
   }
   .detail-modal.show { display: flex; }
+  /* Stacking order when modals overlap: the "Show all" list popup is the
+     base layer; a video's detail popup (and a transcript) opened from a row
+     inside it must land on top of it, not behind. */
+  #listModal { z-index: 50; }
+  #detailModal { z-index: 60; }
+  #transcriptModal { z-index: 70; }
   .detail-modal-overlay { position: absolute; inset: 0; background: rgba(0,0,0,0.5); }
   .detail-modal-panel {
     position: relative;
@@ -893,7 +922,7 @@
     margin-bottom: 10px;
   }
 
-  .detail-platform-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+  .detail-platform-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; min-width: 0; }
   .detail-platform-panel {
     border: 1px solid var(--border);
     border-radius: 10px;
@@ -1014,6 +1043,8 @@
     padding-top: 2px;
   }
   .detail-modal-footer a, .detail-modal-footer button {
+    display: inline-flex;
+    align-items: center;
     font-family: var(--font-display);
     font-size: 12.5px;
     font-weight: 600;
@@ -1042,6 +1073,79 @@
     flex-wrap: wrap;
     gap: 8px;
   }
+
+  /* ---------- mobile ---------- */
+  @media (max-width: 640px) {
+    .wrap { padding: 18px 14px 56px; }
+    .masthead { gap: 12px; padding-bottom: 16px; margin-bottom: 18px; }
+    .client-name { font-size: 23px; }
+    .card { padding: 16px 14px; margin-bottom: 16px; }
+    .card-row { gap: 16px; margin-bottom: 16px; }
+    .kpi { padding: 14px 14px 12px; }
+    .kpi-value { font-size: 21px; }
+    /* Two guaranteed columns down to the narrowest phones (320px), instead
+       of the 148px desktop minimum which can collapse to one column and
+       leave the reels grid feeling like a single scrolling list. */
+    .perf-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin-top: 12px; }
+    .perf-thumb-ph-letter { font-size: 34px; }
+
+    /* Video / list / transcript pop-ups become full-screen sheets instead
+       of centered dialogs - a 24px-padded centered card wastes too much of
+       a phone's width and leaves too little room for the stats it holds. */
+    .detail-modal, .transcript-modal { padding: 0; }
+    .detail-modal-panel, .transcript-modal-panel, .list-modal-panel {
+      max-width: 100%;
+      width: 100%;
+      height: 100%;
+      max-height: 100%;
+      border-radius: 0;
+      border-left: none;
+      border-right: none;
+    }
+    .detail-modal-head, .transcript-modal-head {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      background: var(--surface);
+      padding: 14px 16px 12px;
+    }
+    .detail-modal-thumb { width: 56px; height: 100px; }
+    .detail-modal-title { font-size: 14px; }
+    .detail-modal-close, .transcript-modal-close { width: 34px; height: 34px; font-size: 14px; }
+    .detail-modal-body, .transcript-modal-body { padding: 14px 16px 24px; gap: 16px; }
+    .detail-modal-footer { flex-wrap: wrap; }
+    .detail-modal-footer a, .detail-modal-footer button {
+      flex: 1 1 calc(50% - 5px);
+      justify-content: center;
+      padding: 10px 14px;
+      font-size: 13px;
+    }
+
+    /* Engagement panels (YouTube/Instagram/TikTok/Facebook) as a 2x2 grid,
+       matching the perf-grid card density, instead of stacking full-width
+       one below another - four short panels read better side by side than
+       as a long single-column scroll. */
+    .detail-platform-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .detail-platform-panel { min-width: 0; }
+    .detail-platform-panel { padding: 10px 10px 11px; }
+    .detail-platform-head { gap: 5px; margin-bottom: 7px; }
+    .detail-platform-name { font-size: 11px; }
+    .detail-stat-row { flex-wrap: wrap; padding: 2px 0; font-size: 11px; gap: 2px 8px; }
+    .detail-stat-delta { font-size: 8.5px; }
+
+    /* The three chart tabs ("Retention curve" / "Avg. view duration" /
+       "Hook analysis") don't wrap - as an inline-flex row with no width
+       cap they were wider than the phone screen and bled past the popup's
+       edge instead of wrapping. Cap the row to the panel width and let it
+       scroll horizontally instead, same pattern as the tables below it. */
+    .detail-chart-tabs { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; -ms-overflow-style: none; }
+    .detail-chart-tabs::-webkit-scrollbar { display: none; }
+    .detail-chart-tab { flex: none; white-space: nowrap; }
+  }
+
+  /* Keeps the background from scrolling behind a full-screen mobile
+     pop-up; :has() degrades harmlessly in browsers that lack it. */
+  body:has(.detail-modal.show, .transcript-modal.show) { overflow: hidden; }
 </style>
 </head>
 <body>
@@ -1290,16 +1394,20 @@
   "use strict";
 
   /* ===================== DATA ===================== */
-  // [name, cod, youtube, facebook, instagram, tiktok, postDate, link, transcript, thumbUrl]
+  // [name, cod, youtube, facebook, instagram, tiktok, postDate, link, transcript, thumbUrl, ytLink, fbLink, igLink, ttLink]
   // "link" is already resolved server-side to the best available platform
-  // URL (Instagram preferred, falling back to YouTube/Facebook/TikTok) -
+  // URL (Instagram preferred, falling back to YouTube/Facebook/TikTok) - used
+  // by the table's single-icon link column. The per-platform ytLink/fbLink/
+  // igLink/ttLink are the raw per-platform URLs (any of which may be null),
+  // used by the video detail popup to show every platform the short is on -
   // see fetchDashboardRows in src/dashboard.js.
   var RAW = /*__RAW_DATA__*/;
 
   var DATA = RAW.map(function (r) {
     return {
       name: r[0], cod: r[1], yt: r[2], fb: r[3], ig: r[4], tt: r[5], date: r[6], link: r[7], transcript: r[8], thumb: r[9],
-      geminiExtracted: !!r[10], claudeScored: !!r[11]
+      links: { yt: r[10], fb: r[11], ig: r[12], tt: r[13] },
+      geminiExtracted: !!r[14], claudeScored: !!r[15]
     };
   });
   var DATA_BY_COD = {};
@@ -1324,6 +1432,14 @@
   // platforms/metrics each source actually exposes are non-null - see
   // buildVideoDetail in src/dashboard.js for what's available per platform.
   var VIDEO_DETAILS = /*__VIDEO_DETAILS_DATA__*/;
+
+  // Pull each short's runtime (Notion "Duration (s)") off its VIDEO_DETAILS
+  // entry so the "Every short" table can show and sort a Length column - the
+  // RAW row itself doesn't carry duration.
+  DATA.forEach(function (r) {
+    var d = VIDEO_DETAILS[r.cod];
+    r.durationS = d && typeof d.durationS === "number" ? d.durationS : null;
+  });
 
   // Long Form content (Miradex only) - a separate, single-platform (YouTube)
   // table, entirely independent of the RAW/DATA/state used by the Shorts
@@ -1463,7 +1579,9 @@
     latestPreset: "all", latestCustomFrom: null, latestCustomTo: null
   };
   var TABLE_DEFAULT_LIMIT = 5;
-  var PERF_DEFAULT_LIMIT = 3;
+  // On mobile the perf-grid is 2 columns, so 3 items leaves an odd one
+  // dangling on its own row - 4 fills both rows evenly.
+  var PERF_DEFAULT_LIMIT = (window.matchMedia && window.matchMedia("(max-width: 640px)").matches) ? 4 : 3;
   var MONTHLY_DEFAULT_LIMIT = 12;
 
   // { start, end } for a named preset key - end === null means "open,
@@ -1769,7 +1887,10 @@
         var last = 0, seen = false;
         raw = []; real = [];
         days.forEach(function (d) {
-          if (typeof source[d] === "number") { last = source[d]; seen = true; }
+          // A non-positive follower count is an API glitch (TikTok's first
+          // Zernio sync returned 0), never a real reading - carry the last
+          // real value forward instead of dropping the line to zero.
+          if (typeof source[d] === "number" && source[d] > 0) { last = source[d]; seen = true; }
           raw.push(last);
           real.push(seen);
         });
@@ -2210,15 +2331,20 @@
   }
 
   /* ===================== render: table ===================== */
+  // Platform columns (iconOnly) render just the brand badge in the header -
+  // the label text is kept only as an accessible name / hover title so the
+  // table stays tight. Order: title, date, then Length + Total ahead of the
+  // per-platform view counts.
   var COLUMNS = [
     { key: "thumb", label: "", sortable: false },
     { key: "name", label: "Short", sortable: true },
     { key: "date", label: "Posted", sortable: true },
-    { key: "yt", label: "YouTube", sortable: true },
-    { key: "tt", label: "TikTok", sortable: true },
-    { key: "ig", label: "Instagram", sortable: true },
-    { key: "fb", label: "Facebook", sortable: true },
+    { key: "durationS", label: "Length", sortable: true },
     { key: "total", label: "Total", sortable: true },
+    { key: "yt", label: "YouTube", sortable: true, iconOnly: true },
+    { key: "tt", label: "TikTok", sortable: true, iconOnly: true },
+    { key: "ig", label: "Instagram", sortable: true, iconOnly: true },
+    { key: "fb", label: "Facebook", sortable: true, iconOnly: true },
     { key: "link", label: "Link", sortable: true },
     { key: "transcript", label: "Transcript", sortable: true },
     { key: "geminiExtracted", label: "Gemini", sortable: true },
@@ -2234,11 +2360,13 @@
       th.tabIndex = 0;
       th.setAttribute("role", "columnheader");
       th.setAttribute("aria-sort", "none");
-      if (["yt", "tt", "ig", "fb"].indexOf(col.key) !== -1) {
+      if (col.iconOnly) {
         th.appendChild(platformIcon(col.key, "sm"));
+        th.setAttribute("aria-label", col.label);
+        th.title = col.label;
       }
       var span = document.createElement("span");
-      span.textContent = col.label;
+      if (!col.iconOnly) span.textContent = col.label;
       if (col.sortable) {
         var arrow = document.createElement("span");
         arrow.className = "arrow";
@@ -2336,6 +2464,10 @@
     tdDate.className = "date-cell";
     tdDate.textContent = fmtDateShort(r.date);
 
+    var tdDur = document.createElement("td");
+    tdDur.className = r.durationS === null || r.durationS === undefined ? "date-cell muted-cell" : "date-cell";
+    tdDur.textContent = fmtDuration(r.durationS);
+
     var tdYt = document.createElement("td");
     tdYt.className = r.yt === null ? "muted-cell" : "";
     tdYt.textContent = fmtFull(r.yt);
@@ -2396,9 +2528,9 @@
     var tdGemini = buildStatusTickCell(r.geminiExtracted, "Gemini extraction", "Not yet extracted by Gemini");
     var tdClaude = buildStatusTickCell(r.claudeScored, "Claude scoring", "Not yet scored by Claude");
 
-    tr.appendChild(tdThumb); tr.appendChild(tdName); tr.appendChild(tdDate); tr.appendChild(tdYt);
-    tr.appendChild(tdTt); tr.appendChild(tdIg); tr.appendChild(tdFb); tr.appendChild(tdTotal);
-    tr.appendChild(tdLink); tr.appendChild(tdTranscript); tr.appendChild(tdGemini); tr.appendChild(tdClaude);
+    tr.appendChild(tdThumb); tr.appendChild(tdName); tr.appendChild(tdDate); tr.appendChild(tdDur);
+    tr.appendChild(tdTotal); tr.appendChild(tdYt); tr.appendChild(tdTt); tr.appendChild(tdIg);
+    tr.appendChild(tdFb); tr.appendChild(tdLink); tr.appendChild(tdTranscript); tr.appendChild(tdGemini); tr.appendChild(tdClaude);
     tr.setAttribute("tabindex", "0");
     tr.setAttribute("role", "button");
     tr.setAttribute("aria-label", "View details for " + r.name.trim());
@@ -3512,15 +3644,19 @@
 
     body.appendChild(buildClaudeSection(detail));
 
-    if (r.link) {
+    var footerLinks = PLATFORMS.filter(function (p) { return r.links && r.links[p.key]; });
+    if (footerLinks.length) {
       var footer = document.createElement("div");
       footer.className = "detail-modal-footer";
-      var openLink = document.createElement("a");
-      openLink.href = r.link;
-      openLink.target = "_blank";
-      openLink.rel = "noopener noreferrer";
-      openLink.textContent = "Open short ↗";
-      footer.appendChild(openLink);
+      footerLinks.forEach(function (p) {
+        var openLink = document.createElement("a");
+        openLink.href = r.links[p.key];
+        openLink.target = "_blank";
+        openLink.rel = "noopener noreferrer";
+        openLink.appendChild(platformIcon(p.key, "sm"));
+        openLink.appendChild(document.createTextNode(p.label + " ↗"));
+        footer.appendChild(openLink);
+      });
       body.appendChild(footer);
     }
 
@@ -3695,8 +3831,13 @@
       var headRow = document.createElement("tr");
       COLUMNS.forEach(function (col) {
         var th = document.createElement("th");
-        if (["yt", "tt", "ig", "fb"].indexOf(col.key) !== -1) th.appendChild(platformIcon(col.key, "sm"));
-        th.appendChild(document.createTextNode(col.label));
+        if (col.iconOnly) {
+          th.appendChild(platformIcon(col.key, "sm"));
+          th.setAttribute("aria-label", col.label);
+          th.title = col.label;
+        } else {
+          th.appendChild(document.createTextNode(col.label));
+        }
         headRow.appendChild(th);
       });
       thead.appendChild(headRow);
