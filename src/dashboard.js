@@ -147,6 +147,34 @@ export async function fetchVideoAnalysisByVideoPageId(cfg) {
   return map;
 }
 
+// Tip-aware property filter for one option name (select vs multi_select).
+function tipEquals(cfg, name) {
+  return cfg.TIP_PROPERTY_TYPE === 'select'
+    ? { property: 'Tip', select: { equals: name } }
+    : { property: 'Tip', multi_select: { contains: name } };
+}
+
+// Shorts sections when the dashboard splits a shared database by Tip: an
+// empty Tip counts as Short (Miradex never tagged its shorts), while
+// Long/Static rows are left out. Other clients keep buildShortsFilter as is.
+export function buildDashboardShortsFilter(cfg) {
+  if (!cfg.DASHBOARD_SPLIT_BY_TIP) return buildShortsFilter(cfg);
+  return {
+    and: [
+      { property: 'Postat?', checkbox: { equals: true } },
+      { or: [
+        { property: 'Tip', [cfg.TIP_PROPERTY_TYPE === 'select' ? 'select' : 'multi_select']: { is_empty: true } },
+        tipEquals(cfg, 'Short')
+      ] }
+    ]
+  };
+}
+
+// Long section filter for the same shared database.
+export function buildDashboardLongFilter(cfg) {
+  return { and: [{ property: 'Postat?', checkbox: { equals: true } }, tipEquals(cfg, 'Long')] };
+}
+
 export async function fetchDashboardRows(cfg, thumbMap) {
   var out = [];
   var details = {};
@@ -156,7 +184,7 @@ export async function fetchDashboardRows(cfg, thumbMap) {
   do {
     var payload = {
       page_size: 100,
-      filter: buildShortsFilter(cfg)
+      filter: buildDashboardShortsFilter(cfg)
     };
     if (cursor) payload.start_cursor = cursor;
     var data = await queryNotionDatabase(cfg, cfg.NOTION_DATABASE_ID, payload);
@@ -233,15 +261,19 @@ export function buildLongFormRow(cfg, page, thumbMap) {
 // if NOTION_FILTER_TIP were true (it's always false for Miradex today).
 export async function fetchLongFormRows(cfg, thumbMap) {
   var out = [];
-  if (!cfg.LONG_FORM_NOTION_DATABASE_ID) return out;
+  // Shared-database mode: long videos live in the main database (Tip=Long),
+  // so there's no separate Long Form database id to require.
+  var shared = !!cfg.DASHBOARD_SPLIT_BY_TIP;
+  var dbId = shared ? cfg.NOTION_DATABASE_ID : cfg.LONG_FORM_NOTION_DATABASE_ID;
+  if (!dbId) return out;
   var cursor = null;
   do {
     var payload = {
       page_size: 100,
-      filter: { property: 'Postat?', checkbox: { equals: true } }
+      filter: shared ? buildDashboardLongFilter(cfg) : { property: 'Postat?', checkbox: { equals: true } }
     };
     if (cursor) payload.start_cursor = cursor;
-    var data = await queryNotionDatabase(cfg, cfg.LONG_FORM_NOTION_DATABASE_ID, payload);
+    var data = await queryNotionDatabase(cfg, dbId, payload);
     if (data.object === 'error') throw new Error('Long Form query failed: ' + data.message);
     (data.results || []).forEach(function (page) {
       var row = buildLongFormRow(cfg, page, thumbMap);

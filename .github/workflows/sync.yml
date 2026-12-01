@@ -35,11 +35,15 @@ jobs:
           # below); miradex has no Tip filter (separate Long Form database
           # instead, see LONG_FORM_NOTION_DATABASE_ID).
           NOTION_FILTER_TIP: ${{ matrix.client == 'miradex' && 'false' || 'true' }}
-          TIP_PROPERTY_TYPE: ${{ matrix.client == 'darcomenergy' && 'select' || '' }}
+          TIP_PROPERTY_TYPE: ${{ (matrix.client == 'darcomenergy' || matrix.client == 'miradex') && 'select' || '' }}
           YT_FIELD_NAME: ${{ matrix.client == 'miradex' && 'V7Z - Yt Shorts' || 'YouTube' }}
           FB_FIELD_NAME: ${{ matrix.client == 'miradex' && 'V7Z - Fb' || 'Facebook' }}
           IG_FIELD_NAME: ${{ matrix.client == 'miradex' && 'V7Z - Insta' || 'Instagram' }}
           TT_FIELD_NAME: ${{ matrix.client == 'miradex' && 'V7Z - TikTok' || 'TikTok' }}
+          # Dashboard-only: split Short vs Long by Tip in the shared database
+          # (Miradex's Content Database, Darcom). Miradex's Tip is a select too,
+          # but the sync passes above are deliberately left as they were.
+          DASHBOARD_SPLIT_BY_TIP: ${{ (matrix.client == 'miradex' || matrix.client == 'darcomenergy') && 'true' || '' }}
           # Darcom-only: Short and Long content share one Video database
           # (Tip=Short/Long), unlike Miradex's separate Long Form database -
           # see src/sync.js's same-database Long Form pass for why this

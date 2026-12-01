@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDashboardRow, renderClientLinks, buildVideoDetail, claudeScoresOrNull, buildLongFormRow } from './dashboard.js';
+import { buildDashboardRow, renderClientLinks, buildVideoDetail, claudeScoresOrNull, buildLongFormRow, buildDashboardShortsFilter, buildDashboardLongFilter } from './dashboard.js';
 
 function page(props) {
   return { properties: props };
@@ -157,4 +157,31 @@ test('renderClientLinks renders one link per slug, sorted, label uppercased', ()
     '      <li><a href="/clients/isogreen/">ISOGREEN</a></li>\n' +
     '      <li><a href="/clients/miradex/">MIRADEX</a></li>'
   );
+});
+
+test('buildDashboardShortsFilter falls back to the plain Shorts filter when not splitting by Tip', () => {
+  var f = buildDashboardShortsFilter({ NOTION_FILTER_TIP: false, DASHBOARD_SPLIT_BY_TIP: false });
+  assert.deepEqual(f, { and: [{ property: 'Postat?', checkbox: { equals: true } }] });
+});
+
+test('buildDashboardShortsFilter treats an empty Tip as Short and drops Long/Static (select)', () => {
+  var f = buildDashboardShortsFilter({ DASHBOARD_SPLIT_BY_TIP: true, TIP_PROPERTY_TYPE: 'select' });
+  assert.deepEqual(f.and[1], { or: [
+    { property: 'Tip', select: { is_empty: true } },
+    { property: 'Tip', select: { equals: 'Short' } }
+  ] });
+});
+
+test('buildDashboardShortsFilter uses multi_select shapes for multi_select Tip', () => {
+  var f = buildDashboardShortsFilter({ DASHBOARD_SPLIT_BY_TIP: true, TIP_PROPERTY_TYPE: 'multi_select' });
+  assert.deepEqual(f.and[1].or[0], { property: 'Tip', multi_select: { is_empty: true } });
+  assert.deepEqual(f.and[1].or[1], { property: 'Tip', multi_select: { contains: 'Short' } });
+});
+
+test('buildDashboardLongFilter selects posted Tip=Long rows', () => {
+  var f = buildDashboardLongFilter({ TIP_PROPERTY_TYPE: 'select' });
+  assert.deepEqual(f, { and: [
+    { property: 'Postat?', checkbox: { equals: true } },
+    { property: 'Tip', select: { equals: 'Long' } }
+  ] });
 });

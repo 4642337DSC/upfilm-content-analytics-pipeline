@@ -35,6 +35,13 @@ export function getConfig() {
     // select - Darcom Energy's "Tip" is a plain single select instead, so
     // its sync sets this to 'select' (see buildShortsFilter in notion.js).
     TIP_PROPERTY_TYPE: process.env.TIP_PROPERTY_TYPE || 'multi_select',
+    // Dashboard-only (does not change what the sync passes write): when true,
+    // the dashboard splits one shared content database by "Tip" - the Shorts
+    // sections show rows whose Tip is empty or "Short" (so Long/Static rows
+    // no longer leak in), and the "Every Long" section is filled from rows
+    // with Tip = "Long" in that same database. Used for clients whose Short
+    // and Long content live together (Miradex's Content Database, Darcom).
+    DASHBOARD_SPLIT_BY_TIP: process.env.DASHBOARD_SPLIT_BY_TIP === 'true',
     YT_FIELD_NAME: process.env.YT_FIELD_NAME || 'YouTube',
     FB_FIELD_NAME: process.env.FB_FIELD_NAME || 'Facebook',
     IG_FIELD_NAME: process.env.IG_FIELD_NAME || 'Instagram',
