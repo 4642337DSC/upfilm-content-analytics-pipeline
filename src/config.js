@@ -30,6 +30,8 @@ export function getConfig() {
     YOUTUBE_REFRESH_TOKEN: process.env.YOUTUBE_REFRESH_TOKEN || null,
     CLIENT_SLUG: process.env.CLIENT_SLUG || 'isogreen',
     CLIENT_NAME: process.env.CLIENT_NAME || 'ISOGREEN',
+    // Optional extra masthead button on the dashboard (relative or absolute URL), e.g. the client's review board.
+    REVIEW_LINK_URL: process.env.REVIEW_LINK_URL || '',
     NOTION_FILTER_TIP: process.env.NOTION_FILTER_TIP !== 'false',
     // multi_select (default, matches ISOGREEN/Miradex's "Tip" property) or
     // select - Darcom Energy's "Tip" is a plain single select instead, so

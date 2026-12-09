@@ -35,6 +35,7 @@ jobs:
           # below); miradex has no Tip filter (separate Long Form database
           # instead, see LONG_FORM_NOTION_DATABASE_ID).
           NOTION_FILTER_TIP: ${{ matrix.client == 'miradex' && 'false' || 'true' }}
+          REVIEW_LINK_URL: ${{ matrix.client == 'darcomenergy' && 'review/' || '' }}
           TIP_PROPERTY_TYPE: ${{ (matrix.client == 'darcomenergy' || matrix.client == 'miradex') && 'select' || '' }}
           YT_FIELD_NAME: ${{ matrix.client == 'miradex' && 'V7Z - Yt Shorts' || 'YouTube' }}
           FB_FIELD_NAME: ${{ matrix.client == 'miradex' && 'V7Z - Fb' || 'Facebook' }}

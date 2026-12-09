@@ -411,7 +411,10 @@ export async function buildDashboard(cfg, thumbMap, outDir) {
     .replace('/*__FOLLOWER_SNAPSHOTS_DATA__*/', JSON.stringify(followerSnapshots))
     .replace('/*__LONG_FORM_DATA__*/', JSON.stringify(longFormRows))
     .replace('__LAST_SYNCED__', isoDate(new Date()))
-    .split('__CLIENT_NAME__').join(cfg.CLIENT_NAME);
+    .split('__CLIENT_NAME__').join(cfg.CLIENT_NAME)
+    .replace('__REVIEW_LINK__', cfg.REVIEW_LINK_URL
+      ? '      <a class="reports-link" href="' + String(cfg.REVIEW_LINK_URL).replace(/"/g, '&quot;') + '">Review board →</a>\n'
+      : '');
 
   await fs.mkdir(outDir, { recursive: true });
   await fs.writeFile(path.join(outDir, 'index.html'), html, 'utf8');
