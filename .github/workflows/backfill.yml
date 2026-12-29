@@ -10,6 +10,7 @@ on:
         options:
           - isogreen
           - miradex
+          - panoramaferestre
       script:
         description: Which backfill to run
         required: true
@@ -42,8 +43,9 @@ jobs:
       - name: Run backfill
         env:
           CLIENT_SLUG: ${{ github.event.inputs.client }}
-          CLIENT_NAME: ${{ github.event.inputs.client == 'isogreen' && 'ISOGREEN' || 'MIRADEX' }}
-          NOTION_FILTER_TIP: ${{ github.event.inputs.client == 'isogreen' && 'true' || 'false' }}
+          CLIENT_NAME: ${{ github.event.inputs.client == 'isogreen' && 'ISOGREEN' || github.event.inputs.client == 'panoramaferestre' && 'Panorama Ferestre' || 'MIRADEX' }}
+          NOTION_FILTER_TIP: ${{ github.event.inputs.client != 'miradex' && 'true' || 'false' }}
+          TIP_PROPERTY_TYPE: ${{ github.event.inputs.client == 'panoramaferestre' && 'select' || '' }}
           YT_FIELD_NAME: ${{ github.event.inputs.client == 'miradex' && 'V7Z - Yt Shorts' || 'YouTube' }}
           FB_FIELD_NAME: ${{ github.event.inputs.client == 'miradex' && 'V7Z - Fb' || 'Facebook' }}
           IG_FIELD_NAME: ${{ github.event.inputs.client == 'miradex' && 'V7Z - Insta' || 'Instagram' }}
