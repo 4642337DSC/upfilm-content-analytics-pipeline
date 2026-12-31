@@ -1,4 +1,4 @@
-import { createNotionPage, queryNotionDatabase, richTextToString, extractCod, updateNotionPage } from './notion.js';
+import { createNotionPage, queryNotionDatabase, richTextToString, extractCod, updateNotionPage, postDateOf } from './notion.js';
 
 // Rich text objects are capped at 2000 chars each by the Notion API - the
 // raw extraction JSON (audit trail for re-scoring, see analysis.schema.json
@@ -105,7 +105,7 @@ function parseVideoRow(cfg, page) {
     name: name,
     cod: extractCod(props['Cod']),
     youtubeUrl: props['YouTube URL'] ? props['YouTube URL'].url : null,
-    postDate: props['Data Postare'] && props['Data Postare'].date ? props['Data Postare'].date.start : null,
+    postDate: postDateOf(props),
     views: numberProp(props, cfg.VIEWS_FIELD_NAME),
     hookRate: numberProp(props, cfg.HOOK_RATE_FIELD_NAME),
     comments: numberProp(props, cfg.COMMENTS_FIELD_NAME)

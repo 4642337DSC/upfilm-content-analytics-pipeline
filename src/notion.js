@@ -40,12 +40,19 @@ export async function fetchNotionRows(cfg, tipValue) {
   return rows;
 }
 
+// "Data Postare" as yyyy-MM-dd. Notion returns a full timestamp when someone
+// also sets a time of day; everything downstream expects a plain date.
+export function postDateOf(props) {
+  var start = props['Data Postare'] && props['Data Postare'].date ? props['Data Postare'].date.start : null;
+  return start && start.length > 10 ? dateKeyInTz(start) : start;
+}
+
 export function parseNotionRow(page) {
   var props = page.properties;
   var name = (props['Name'].title || []).map(function (t) { return t.plain_text; }).join('');
   var cod = extractCod(props['Cod']); // "Cod" is rich_text on ISOGREEN/Miradex but a formula (string) on Darcom
   var text = richTextToString(props['Text']);
-  var dateStart = props['Data Postare'] && props['Data Postare'].date ? props['Data Postare'].date.start : null;
+  var dateStart = postDateOf(props);
   var youtubeUrl = props['YouTube URL'] ? props['YouTube URL'].url : null;
   var tiktokUrl = props['TikTok URL'] ? props['TikTok URL'].url : null;
   var instagramUrl = props['Instagram URL'] ? props['Instagram URL'].url : null;

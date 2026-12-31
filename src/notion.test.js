@@ -2,10 +2,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildShortsFilter, buildUpdatePayloads, queryNotionDatabase, writeMonthlyViews, writeFollowerSnapshots,
-  shouldWriteMonth, settleSharedPosts, parseNotionRow, notionTiming
+  shouldWriteMonth, settleSharedPosts, parseNotionRow, postDateOf, notionTiming
 } from './notion.js';
 
 notionTiming.scale = 0; // no real waiting between retries
+
+test('postDateOf drops the time of day and uses the local date', () => {
+  function day(start) { return postDateOf({ 'Data Postare': { date: start ? { start: start } : null } }); }
+  assert.equal(day('2026-12-31'), '2026-12-31');
+  assert.equal(day('2026-12-31T16:05:00.000Z'), '2026-12-31');
+  assert.equal(day('2026-12-31T00:30:00.000+02:00'), '2026-12-31');
+  assert.equal(day(null), null);
+  assert.equal(postDateOf({}), null);
+});
 
 test('buildShortsFilter includes the Tip clause when NOTION_FILTER_TIP is true', () => {
   var filter = buildShortsFilter({ NOTION_FILTER_TIP: true });

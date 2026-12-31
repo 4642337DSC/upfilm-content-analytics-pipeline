@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { queryNotionDatabase, richTextToString, extractCod, buildShortsFilter, readDatedRow, isBetterDatedRow } from './notion.js';
+import { queryNotionDatabase, richTextToString, extractCod, buildShortsFilter, readDatedRow, isBetterDatedRow, postDateOf } from './notion.js';
 import { isoDate } from './util.js';
 
 // "YouTube"/"Facebook"/"Instagram"/"TikTok" (as stored in the Channel Stats
@@ -17,7 +17,7 @@ export function platformKey(platformName) {
 
 export function buildDashboardRow(cfg, page, thumbMap) {
   var props = page.properties;
-  var postDate = props['Data Postare'] && props['Data Postare'].date ? props['Data Postare'].date.start : null;
+  var postDate = postDateOf(props);
   if (!postDate) return null; // dashboard places every short in time - skip anything without a post date
   var name = (props['Name'].title || []).map(function (t) { return t.plain_text; }).join('').trim();
   var cod = extractCod(props['Cod']);
@@ -235,7 +235,7 @@ export async function fetchDashboardRows(cfg, thumbMap) {
 // 100% for everything and carries no real signal for this content shape.
 export function buildLongFormRow(cfg, page, thumbMap) {
   var props = page.properties;
-  var postDate = props['Data Postare'] && props['Data Postare'].date ? props['Data Postare'].date.start : null;
+  var postDate = postDateOf(props);
   if (!postDate) return null;
   var name = (props['Name'].title || []).map(function (t) { return t.plain_text; }).join('').trim();
   var cod = extractCod(props['Cod']);
