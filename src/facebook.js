@@ -1,6 +1,6 @@
 import { fetchGraphJson } from './http.js';
 import { GRAPH_API_VERSION } from './config.js';
-import { matchContent, findById, buildPlatformReport } from './notion.js';
+import { matchContent, findById, buildPlatformReport, settleSharedPosts } from './notion.js';
 import { mapWithConcurrency } from './util.js';
 
 // Isogreen's Shorts are posted as Facebook Reels, which live under /video_reels
@@ -143,13 +143,14 @@ export async function syncFacebook(cfg, rows) {
 
     if (!insights || insights.views === null || insights.views === undefined) return;
     results.push({
-      row: row, views: insights.views, isNewMatch: true, method: method, score: score, url: candidate.permalink,
+      row: row, postId: candidate.id, views: insights.views, isNewMatch: true, method: method, score: score, url: candidate.permalink,
       likes: insights.likes, hookRate: insights.hookRate, avgWatchPct: insights.avgWatchPct,
       avgWatchTimeS: insights.avgWatchTimeS, retention: insights.retention
     });
   });
 
-  return buildPlatformReport(rows, results);
+  var settled = settleSharedPosts(results, videos, function (row) { return extractFacebookVideoId(row.facebookUrl); });
+  return buildPlatformReport(rows, settled.results, settled.released);
 }
 
 // Shared chunked period=day fetcher for any Facebook Page insight metric.

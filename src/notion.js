@@ -1,4 +1,4 @@
-import { fetchJson } from './http.js';
+import { fetchJson, fetchText } from './http.js';
 import { NOTION_VERSION, TEXT_MATCH_THRESHOLD, TEXT_MARGIN } from './config.js';
 import { dateKeyInTz } from './util.js';
 
@@ -32,11 +32,7 @@ export async function fetchNotionRows(cfg, tipValue) {
       filter: buildShortsFilter(cfg, tipValue)
     };
     if (cursor) payload.start_cursor = cursor;
-    var data = await fetchJson('https://api.notion.com/v1/databases/' + cfg.NOTION_DATABASE_ID + '/query', {
-      method: 'POST',
-      headers: notionHeaders(cfg),
-      body: JSON.stringify(payload)
-    });
+    var data = await queryNotionDatabase(cfg, cfg.NOTION_DATABASE_ID, payload);
     if (data.object === 'error') throw new Error('Notion query failed: ' + data.message);
     (data.results || []).forEach(function (page) { rows.push(parseNotionRow(page)); });
     cursor = data.has_more ? data.next_cursor : null;
@@ -55,7 +51,14 @@ export function parseNotionRow(page) {
   var instagramUrl = props['Instagram URL'] ? props['Instagram URL'].url : null;
   var facebookUrl = props['Facebook URL'] ? props['Facebook URL'].url : null;
   var thumbnailUrl = extractThumbnailUrl(props['Thumbnail']);
-  return { pageId: page.id, name: name, cod: cod, text: text, postDate: dateStart, youtubeUrl: youtubeUrl, tiktokUrl: tiktokUrl, instagramUrl: instagramUrl, facebookUrl: facebookUrl, thumbnailUrl: thumbnailUrl };
+  return { pageId: page.id, name: name, cod: cod, text: text, tip: tipToString(props['Tip']), postDate: dateStart, youtubeUrl: youtubeUrl, tiktokUrl: tiktokUrl, instagramUrl: instagramUrl, facebookUrl: facebookUrl, thumbnailUrl: thumbnailUrl, propertyNames: Object.keys(props) };
+}
+
+// "Tip" is multi_select on some clients and a single select on others; '' when empty.
+function tipToString(prop) {
+  if (!prop) return '';
+  if (prop.multi_select) return prop.multi_select.map(function (o) { return o.name; }).join(', ');
+  return prop.select ? prop.select.name : '';
 }
 
 export function extractThumbnailUrl(prop) {
@@ -146,20 +149,43 @@ export async function createNotionPage(cfg, databaseId, properties) {
 // rows (see scripts/backfill-clean-instagram-zero-views.js). Distinct from
 // updateNotionPage, which only ever touches properties.
 export async function archiveNotionPage(cfg, pageId) {
-  await fetchJson('https://api.notion.com/v1/pages/' + pageId, {
+  return notionWrite('https://api.notion.com/v1/pages/' + pageId, {
     method: 'PATCH',
     headers: notionHeaders(cfg),
     body: JSON.stringify({ archived: true })
-  });
+  }, 'archive ' + pageId);
 }
 
+// Reads used to give up on the first "You have been rate limited". That was
+// worse than a failed write: a lookup that gave up looked like "no such row
+// yet", so the writers below created a second row for a month or day that
+// already had one. Retries here, and still returns Notion's error object if
+// it never clears, so callers must check for it.
+var RETRYABLE_NOTION_ERRORS = ['rate_limited', 'internal_server_error', 'service_unavailable', 'gateway_timeout'];
+var NOTION_READ_ATTEMPTS = 6;
+
 export async function queryNotionDatabase(cfg, databaseId, payload) {
-  return fetchJson('https://api.notion.com/v1/databases/' + databaseId + '/query', {
-    method: 'POST',
-    headers: notionHeaders(cfg),
-    body: JSON.stringify(payload || { page_size: 100 })
-  });
+  for (var attempt = 1; ; attempt++) {
+    var data, retryAfterS = 0;
+    try {
+      var res = await fetchText('https://api.notion.com/v1/databases/' + databaseId + '/query', {
+        method: 'POST',
+        headers: notionHeaders(cfg),
+        body: JSON.stringify(payload || { page_size: 100 })
+      });
+      retryAfterS = Number(res.headers.get('retry-after')) || 0;
+      data = res.json();
+    } catch (e) { // dropped connection, or an HTML error page instead of JSON
+      data = { object: 'error', code: 'service_unavailable', message: e.message };
+    }
+    if (!data) data = { object: 'error', code: 'service_unavailable', message: 'empty response' };
+    if (data.object !== 'error' || RETRYABLE_NOTION_ERRORS.indexOf(data.code) === -1 || attempt === NOTION_READ_ATTEMPTS) return data;
+    await sleep(Math.max(retryAfterS * 1000, attempt * 1000 * notionTiming.scale));
+  }
 }
+
+// Tests set scale to 0 so retries and pacing don't slow them down.
+export var notionTiming = { scale: 1 };
 
 function sleep(ms) {
   return new Promise(function (resolve) { setTimeout(resolve, ms); });
@@ -194,126 +220,141 @@ export async function writeManyWithRetry(items, writeFn, describe) {
   for (var i = 0; i < items.length; i++) {
     var result = await writeFn(items[i]);
     if (!result || result.object === 'error') failed.push(items[i]);
-    await sleep(NOTION_WRITE_PACING_MS);
+    await sleep(NOTION_WRITE_PACING_MS * notionTiming.scale);
   }
   if (!failed.length) return;
   console.log('Retrying ' + failed.length + ' Notion write(s) that hit the rate limit: ' + failed.map(describe).join(', '));
-  await sleep(3000);
+  await sleep(3000 * notionTiming.scale);
   for (var j = 0; j < failed.length; j++) {
     var item = failed[j];
     var result2 = await writeFn(item);
     if (!result2 || result2.object === 'error') {
       console.log('Notion write still failing after retry pass (' + describe(item) + ') - giving up for this run.');
     }
-    await sleep(NOTION_WRITE_PACING_MS);
+    await sleep(NOTION_WRITE_PACING_MS * notionTiming.scale);
   }
 }
 
-// Upserts one row per { "YYYY-MM": views } entry into MONTHLY_VIEWS_DATABASE_ID.
-// Shared by every platform's monthly sync (youtube/facebook/instagram/tiktok).
-export async function writeMonthlyViews(cfg, platform, source, monthlyMap) {
-  await writeManyWithRetry(Object.keys(monthlyMap), async function (monthKey) {
-    var views = monthlyMap[monthKey];
-    var monthStart = monthKey + '-01';
-    var existingId = await findMonthlyViewsRow(cfg, platform, monthStart);
-    var props = {
-      'Label': { title: [{ text: { content: platform + ' · ' + monthKey } }] },
-      'Platform': { select: { name: platform } },
-      'Month': { date: { start: monthStart } },
-      'Views': { number: views },
-      'Source': { select: { name: source } },
-      'Synced At': { date: { start: new Date().toISOString() } }
-    };
-    return existingId ? updateNotionPage(cfg, existingId, props) : createNotionPage(cfg, cfg.MONTHLY_VIEWS_DATABASE_ID, props);
-  }, function (monthKey) { return platform + ' · ' + monthKey; });
+// ===== One row per platform per date (Monthly Views, Daily Views, Follower Snapshots) =====
+
+// Which of two rows for the same platform and date to believe: a real number
+// beats an empty or 0 one, then the most recently synced. Duplicates exist
+// from before queryNotionDatabase retried (see its comment), so every reader
+// and writer of these databases has to agree on the same one.
+export function isBetterDatedRow(a, b) {
+  if ((a.value > 0) !== (b.value > 0)) return a.value > 0;
+  return (a.syncedAt || '') > (b.syncedAt || '');
 }
 
-export async function findMonthlyViewsRow(cfg, platform, monthStart) {
-  var data = await queryNotionDatabase(cfg, cfg.MONTHLY_VIEWS_DATABASE_ID, {
-    filter: {
-      and: [
-        { property: 'Platform', select: { equals: platform } },
-        { property: 'Month', date: { equals: monthStart } }
-      ]
-    },
-    page_size: 1
-  });
-  if (data.object === 'error' || !data.results || !data.results.length) return null;
-  return data.results[0].id;
-}
-
-// Day-grained sibling of writeMonthlyViews/findMonthlyViewsRow, writing to
-// DAILY_VIEWS_DATABASE_ID instead - powers the dashboard's custom date-range
-// "Total views" KPI with real per-day numbers instead of a post-date-filtered
-// lifetime-total estimate. See src/dailyViews.js.
-export async function writeDailyViews(cfg, platform, source, dailyMap) {
-  await writeManyWithRetry(Object.keys(dailyMap), async function (dateKey) {
-    var views = dailyMap[dateKey];
-    var existingId = await findDailyViewsRow(cfg, platform, dateKey);
-    var props = {
-      'Label': { title: [{ text: { content: platform + ' · ' + dateKey } }] },
-      'Platform': { select: { name: platform } },
-      'Date': { date: { start: dateKey } },
-      'Views': { number: views },
-      'Source': { select: { name: source } },
-      'Synced At': { date: { start: new Date().toISOString() } }
-    };
-    return existingId ? updateNotionPage(cfg, existingId, props) : createNotionPage(cfg, cfg.DAILY_VIEWS_DATABASE_ID, props);
-  }, function (dateKey) { return platform + ' · ' + dateKey; });
-}
-
-export async function findDailyViewsRow(cfg, platform, dateKey) {
-  var data = await queryNotionDatabase(cfg, cfg.DAILY_VIEWS_DATABASE_ID, {
-    filter: {
-      and: [
-        { property: 'Platform', select: { equals: platform } },
-        { property: 'Date', date: { equals: dateKey } }
-      ]
-    },
-    page_size: 1
-  });
-  if (data.object === 'error' || !data.results || !data.results.length) return null;
-  return data.results[0].id;
-}
-
-// One immutable row per platform per day, into FOLLOWER_SNAPSHOTS_DATABASE_ID.
-// The regular daily sync (src/audience.js) only ever writes today's single
-// snapshot via this function; the full historical backfill
-// (scripts/backfill-follower-history.js) uses the bulk writeFollowerSnapshots
-// below instead.
-export async function writeFollowerSnapshot(cfg, platform, dateKey, followers) {
-  var existingId = await findFollowerSnapshotRow(cfg, platform, dateKey);
-  var props = {
-    'Label': { title: [{ text: { content: platform + ' · ' + dateKey } }] },
-    'Platform': { select: { name: platform } },
-    'Date': { date: { start: dateKey } },
-    'Followers': { number: followers },
-    'Synced At': { date: { start: new Date().toISOString() } }
+export function readDatedRow(page, dateProperty, valueProperty) {
+  var props = page.properties;
+  var date = props[dateProperty] && props[dateProperty].date ? props[dateProperty].date.start : null;
+  return {
+    id: page.id,
+    date: date ? date.slice(0, 10) : null,
+    value: props[valueProperty] ? props[valueProperty].number : null,
+    syncedAt: props['Synced At'] && props['Synced At'].date ? props['Synced At'].date.start : null
   };
-  return existingId ? updateNotionPage(cfg, existingId, props) : createNotionPage(cfg, cfg.FOLLOWER_SNAPSHOTS_DATABASE_ID, props);
 }
 
-// Bulk sibling of writeFollowerSnapshot, for backfilling a whole
-// { "YYYY-MM-DD": followers } map at once - see
-// scripts/backfill-follower-history.js.
-export async function writeFollowerSnapshots(cfg, platform, dailyMap) {
-  await writeManyWithRetry(Object.keys(dailyMap), function (dateKey) {
-    return writeFollowerSnapshot(cfg, platform, dateKey, dailyMap[dateKey]);
-  }, function (dateKey) { return platform + ' · ' + dateKey; });
+// { "YYYY-MM-DD": row } for one platform between two dates (inclusive).
+// Throws if Notion can't answer: "couldn't look" must never be read as "not there".
+async function fetchDatedRows(cfg, db, platform, from, to) {
+  var byDate = {};
+  var cursor = null;
+  do {
+    var payload = {
+      filter: {
+        and: [
+          { property: 'Platform', select: { equals: platform } },
+          { property: db.dateProperty, date: { on_or_after: from } },
+          { property: db.dateProperty, date: { on_or_before: to } }
+        ]
+      },
+      page_size: 100
+    };
+    if (cursor) payload.start_cursor = cursor;
+    var data = await queryNotionDatabase(cfg, db.id, payload);
+    if (data.object === 'error') throw new Error('Could not look up existing ' + platform + ' rows: ' + data.message);
+    (data.results || []).forEach(function (page) {
+      var row = readDatedRow(page, db.dateProperty, db.valueProperty);
+      if (row.date && (!byDate[row.date] || isBetterDatedRow(row, byDate[row.date]))) byDate[row.date] = row;
+    });
+    cursor = data.has_more ? data.next_cursor : null;
+  } while (cursor);
+  return byDate;
 }
 
-export async function findFollowerSnapshotRow(cfg, platform, dateKey) {
-  var data = await queryNotionDatabase(cfg, cfg.FOLLOWER_SNAPSHOTS_DATABASE_ID, {
-    filter: {
-      and: [
-        { property: 'Platform', select: { equals: platform } },
-        { property: 'Date', date: { equals: dateKey } }
-      ]
-    },
-    page_size: 1
+// Updates the row a date already has, or creates it. Existing rows are read
+// once up front rather than one lookup per date, which also halves the
+// requests that used to trip the rate limit. `keep(storedRow, value, date)`
+// can veto a write.
+async function upsertDatedRows(cfg, db, platform, source, valuesByDate, keep) {
+  var dates = Object.keys(valuesByDate).sort();
+  if (!dates.length) return;
+  var stored = await fetchDatedRows(cfg, db, platform, dates[0], dates[dates.length - 1]);
+  if (keep) dates = dates.filter(function (date) { return keep(stored[date], valuesByDate[date], date); });
+  function label(date) { return platform + ' · ' + date.slice(0, db.labelLength); }
+
+  await writeManyWithRetry(dates, async function (date) {
+    var props = {
+      'Label': { title: [{ text: { content: label(date) } }] },
+      'Platform': { select: { name: platform } },
+      'Synced At': { date: { start: new Date().toISOString() } }
+    };
+    props[db.dateProperty] = { date: { start: date } };
+    props[db.valueProperty] = { number: valuesByDate[date] };
+    if (source) props['Source'] = { select: { name: source } };
+    return stored[date] ? updateNotionPage(cfg, stored[date].id, props) : createNotionPage(cfg, db.id, props);
+  }, label);
+}
+
+// Meta answers for roughly the last two years only, and returns 0 (not an
+// error) for days before that. So a finished month first shrinks as its days
+// age out, then reads 0 - confirmed live, with 0 written over two months of
+// real Facebook totals. A finished month settles by a few views at most, so a
+// real drop is always lost history, and a whole month of 0 is "no data"
+// rather than a measurement.
+var FINISHED_MONTH_MAX_DROP = 0.1;
+
+export function shouldWriteMonth(storedValue, newValue, monthStart, today) {
+  if (!(newValue > 0)) return false;
+  var finished = monthStart.slice(0, 7) < today.slice(0, 7);
+  return !(finished && storedValue > 0 && newValue < storedValue * (1 - FINISHED_MONTH_MAX_DROP));
+}
+
+// Upserts one row per { "YYYY-MM": views } entry into MONTHLY_VIEWS_DATABASE_ID.
+// Shared by every platform's monthly sync (youtube/facebook/instagram), and by
+// scripts/backfill-tiktok-monthly.js, whose hand-typed numbers are always written.
+export async function writeMonthlyViews(cfg, platform, source, monthlyMap) {
+  var byDate = {};
+  Object.keys(monthlyMap).forEach(function (monthKey) { byDate[monthKey + '-01'] = monthlyMap[monthKey]; });
+  var today = new Date().toISOString();
+  var db = { id: cfg.MONTHLY_VIEWS_DATABASE_ID, dateProperty: 'Month', valueProperty: 'Views', labelLength: 7 };
+  await upsertDatedRows(cfg, db, platform, source, byDate, source === 'tiktok-manual' ? null : function (row, value, date) {
+    var ok = shouldWriteMonth(row ? row.value : null, value, date, today);
+    if (!ok && row && row.value > 0) {
+      console.log(platform + ' ' + date.slice(0, 7) + ': kept ' + row.value + ' views, the API now returns ' + value + '.');
+    }
+    return ok;
   });
-  if (data.object === 'error' || !data.results || !data.results.length) return null;
-  return data.results[0].id;
+}
+
+// Day-grained sibling of writeMonthlyViews, writing to DAILY_VIEWS_DATABASE_ID
+// - powers the dashboard's custom date-range "Total views" KPI with real
+// per-day numbers instead of a post-date-filtered lifetime-total estimate.
+// See src/dailyViews.js.
+export async function writeDailyViews(cfg, platform, source, dailyMap) {
+  var db = { id: cfg.DAILY_VIEWS_DATABASE_ID, dateProperty: 'Date', valueProperty: 'Views', labelLength: 10 };
+  await upsertDatedRows(cfg, db, platform, source, dailyMap);
+}
+
+// One row per platform per day, { "YYYY-MM-DD": followers }, into
+// FOLLOWER_SNAPSHOTS_DATABASE_ID. The daily sync (src/audience.js) writes
+// today's count; scripts/backfill-follower-history.js writes a whole history.
+export async function writeFollowerSnapshots(cfg, platform, dailyMap) {
+  var db = { id: cfg.FOLLOWER_SNAPSHOTS_DATABASE_ID, dateProperty: 'Date', valueProperty: 'Followers', labelLength: 10 };
+  await upsertDatedRows(cfg, db, platform, null, dailyMap);
 }
 
 // Every snapshot for one platform, ascending by date, as
@@ -400,6 +441,63 @@ export function findById(list, id) {
   return null;
 }
 
+// One post belongs to one row. Matching looks at each row on its own, so two
+// rows could end up on the same post and both store its counts: a long video
+// has no "Text", takes the only Reel posted within a day of it by date alone,
+// and that Reel is really the short tracked in another row. The URL written
+// back then made the mix-up permanent, since saved URLs are trusted.
+//
+// `results` are one platform's matches, each with a `postId`. For every post
+// claimed twice, the row that fits best keeps it and the rest are dropped.
+// Rows whose saved URL is what tied them to the post (`savedIdOf(row)`) are
+// returned as `released`, so buildUpdatePayloads can empty the counts that
+// were never theirs. If nothing separates two rows, both are left alone.
+export function settleSharedPosts(results, candidates, savedIdOf) {
+  var byPost = {};
+  results.forEach(function (r) { (byPost[r.postId] = byPost[r.postId] || []).push(r); });
+
+  var dropped = [], released = [];
+  Object.keys(byPost).forEach(function (postId) {
+    if (byPost[postId].length < 2) return;
+    var post = findById(candidates, postId);
+    var ranked = byPost[postId]
+      .map(function (r) { return { result: r, fit: fitOf(r.row, post) }; })
+      .sort(function (a, b) { return compareFit(b.fit, a.fit); });
+    ranked.slice(1).forEach(function (loser) {
+      if (compareFit(ranked[0].fit, loser.fit) === 0) {
+        console.log('"' + ranked[0].result.row.name + '" and "' + loser.result.row.name + '" share post ' + postId + ' and nothing tells them apart - check them by hand.');
+        return;
+      }
+      console.log('Post ' + postId + ' belongs to "' + ranked[0].result.row.name + '", not "' + loser.result.row.name + '".');
+      dropped.push(loser.result);
+      if (savedIdOf(loser.result.row) === postId) released.push(loser.result.row);
+    });
+  });
+  return { results: results.filter(function (r) { return dropped.indexOf(r) === -1; }), released: released };
+}
+
+// Strongest evidence first: the caption matches the row's Text, the caption
+// or title is the row's Name, the kind of row (posts on these feeds are
+// shorts unless something says otherwise), then the closest date.
+function fitOf(row, post) {
+  var caption = normalize(post && post.text), title = normalize(post && post.title), name = normalize(row.name);
+  var text = diceCoefficient(normalize(row.text), caption);
+  var named = name.length >= 8 && ((' ' + caption + ' ').indexOf(' ' + name + ' ') !== -1 || diceCoefficient(name, title) >= 0.8);
+  var tip = row.tip || 'Short'; // shorts are often left untagged
+  return [
+    text >= TEXT_MATCH_THRESHOLD ? text : 0,
+    named ? 1 : 0,
+    tip.indexOf('Short') !== -1 ? 2 : tip.indexOf('Long') !== -1 ? 1 : 0,
+    post && row.postDate ? -daysApart(row.postDate, post.publishedAt) : 0
+  ];
+}
+
+function compareFit(a, b) {
+  if (Math.abs(a[0] - b[0]) >= TEXT_MARGIN) return a[0] - b[0];
+  for (var i = 1; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i];
+  return 0;
+}
+
 function normalize(s) {
   if (!s) return '';
   var map = { 'ă': 'a', 'â': 'a', 'î': 'i', 'ș': 's', 'ş': 's', 'ț': 't', 'ţ': 't' };
@@ -453,15 +551,26 @@ export function buildShortsFilter(cfg, tipValue) {
   return { and: and };
 }
 
-export function buildPlatformReport(rows, results) {
+export function buildPlatformReport(rows, results, released) {
   var matchedPageIds = {};
   results.forEach(function (r) { matchedPageIds[r.row.pageId] = true; });
   var unmatched = rows.filter(function (row) { return !matchedPageIds[row.pageId]; });
-  return { results: results, unmatched: unmatched };
+  return { results: results, unmatched: unmatched, released: released || [] };
 }
 
 function setNum(props, key, value) {
   if (typeof value === 'number') props[key] = { number: value };
+}
+
+// Everything a platform's sync writes on a row, for emptying it again when the
+// post turns out to belong to another row (see settleSharedPosts).
+function platformFields(cfg) {
+  return {
+    yt: { url: 'YouTube URL', text: 'YT Retention Graph', numbers: [cfg.YT_FIELD_NAME, 'Duration (s)', 'YT Likes', 'YT Comments', 'YT Hook Rate', cfg.RETENTION_WINDOW_FIELD_NAME, 'YT Avg Watch %', 'YT Avg Watch Time (s)', 'YT Retention vs Similar'] },
+    fb: { url: 'Facebook URL', text: 'FB Retention Graph', numbers: [cfg.FB_FIELD_NAME, 'FB Likes', 'FB Hook Rate', 'FB Avg Watch %', 'FB Avg Watch Time (s)'] },
+    ig: { url: 'Instagram URL', numbers: [cfg.IG_FIELD_NAME, 'IG Likes', 'IG Comments', 'IG Saves', 'IG Shares', 'IG Hook Rate', 'IG Avg Watch %', 'IG Avg Watch Time (s)'] },
+    tt: { url: 'TikTok URL', numbers: [cfg.TT_FIELD_NAME, 'TT Likes', 'TT Comments', 'TT Shares', 'TT Saves'] }
+  };
 }
 
 export function buildUpdatePayloads(cfg, rows, yt, fb, ig, tt) {
@@ -470,6 +579,19 @@ export function buildUpdatePayloads(cfg, rows, yt, fb, ig, tt) {
     if (!byPage[row.pageId]) byPage[row.pageId] = {};
     return byPage[row.pageId];
   }
+
+  var fields = platformFields(cfg);
+  [[yt, fields.yt], [fb, fields.fb], [ig, fields.ig], [tt, fields.tt]].forEach(function (pair) {
+    if (!pair[0]) return;
+    (pair[0].released || []).forEach(function (row) {
+      var props = entryFor(row);
+      // Notion rejects the whole update if one property doesn't exist on the page.
+      function has(name) { return row.propertyNames && row.propertyNames.indexOf(name) !== -1; }
+      pair[1].numbers.filter(has).forEach(function (name) { props[name] = { number: null }; });
+      if (has(pair[1].url)) props[pair[1].url] = { url: null };
+      if (pair[1].text && has(pair[1].text)) props[pair[1].text] = { rich_text: [] };
+    });
+  });
 
   yt.results.forEach(function (r) {
     var props = entryFor(r.row);

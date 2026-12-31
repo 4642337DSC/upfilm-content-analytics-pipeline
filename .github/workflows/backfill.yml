@@ -27,6 +27,9 @@ on:
           - follower-history
           - clean-instagram-zero-views
           - clean-facebook-zero-views
+          - shared-posts-preview
+          - duplicate-rows-preview
+          - clean-duplicate-rows
           - create-video-analysis-db
 
 jobs:

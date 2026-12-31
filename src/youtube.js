@@ -1,5 +1,5 @@
 import { fetchJson } from './http.js';
-import { matchContent, buildPlatformReport, findById, daysApart } from './notion.js';
+import { matchContent, buildPlatformReport, findById, daysApart, settleSharedPosts } from './notion.js';
 import { fetchYouTubeVideoRetention, fetchYouTubeAvgWatchStats, getYouTubeAccessToken } from './youtubeAnalytics.js';
 import { mapWithConcurrency } from './util.js';
 
@@ -194,7 +194,7 @@ export async function syncYouTube(cfg, rows) {
     if (cfg.MIN_VIDEO_DURATION_SECONDS && stat.duration < cfg.MIN_VIDEO_DURATION_SECONDS) return null;
     var candidate = findById(videos, p.id);
     return {
-      row: p.row, views: stat.views, duration: stat.duration, likes: stat.likes, comments: stat.comments,
+      row: p.row, postId: p.id, views: stat.views, duration: stat.duration, likes: stat.likes, comments: stat.comments,
       avgWatchTimeS: avgWatch.avgWatchTimeS, avgWatchPct: avgWatch.avgWatchPct,
       hookRate: postDateReliable ? avgWatch.hookRate : null,
       retentionAtWindow: retentionData ? pickRetentionAtWindow(retentionData.retention, stat.duration, cfg.RETENTION_WINDOW_SECONDS) : null,
@@ -213,5 +213,6 @@ export async function syncYouTube(cfg, rows) {
   });
   var results = mapped.filter(function (r) { return r !== null; });
 
-  return buildPlatformReport(rows, results);
+  var settled = settleSharedPosts(results, videos, function (row) { return row.youtubeUrl ? extractYouTubeId(row.youtubeUrl) : null; });
+  return buildPlatformReport(rows, settled.results, settled.released);
 }

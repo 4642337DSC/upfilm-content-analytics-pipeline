@@ -1,6 +1,6 @@
 import { fetchJson } from './http.js';
 import { GRAPH_API_VERSION } from './config.js';
-import { queryNotionDatabase, updateNotionPage, writeFollowerSnapshot, fetchFollowerSnapshots, writeManyWithRetry } from './notion.js';
+import { queryNotionDatabase, updateNotionPage, writeFollowerSnapshots, fetchFollowerSnapshots, writeManyWithRetry } from './notion.js';
 import { resolveInstagramUserId } from './instagram.js';
 import { fetchYouTubeFollowerHistoryForward } from './youtubeAnalytics.js';
 import { isImplausibleFollowerCount, latestPreciseSnapshot, looksApiRounded, isApiExact } from './followerSanity.js';
@@ -94,7 +94,7 @@ export async function syncAudience(cfg) {
 
   if (cfg.FOLLOWER_SNAPSHOTS_DATABASE_ID) {
     var today = isoDate(new Date());
-    var platformsToWrite = [];
+    var snapshots = {}; // platform -> { "YYYY-MM-DD": followers }
     for (var platform of Object.keys(stats)) {
       var followers = stats[platform].followers;
       // A non-positive count (the Zernio 0 seen on TikTok's first sync) or a
@@ -106,22 +106,17 @@ export async function syncAudience(cfg) {
         console.log(platform + ' follower count ' + followers + ' looks implausible vs last snapshot ' + prev + ' - skipping snapshot.');
         continue;
       }
-      platformsToWrite.push(platform);
+      snapshots[platform] = {};
+      snapshots[platform][today] = followers;
     }
-    await writeManyWithRetry(platformsToWrite, function (platform) {
-      return writeFollowerSnapshot(cfg, platform, today, stats[platform].followers).catch(function (e) {
-        console.log(platform + ' follower snapshot failed: ' + e);
-        return null;
-      });
-    }, function (platform) { return platform + ' · ' + today; });
-
-    var plausibleExtraSnapshots = extraSnapshots.filter(function (snap) { return !isImplausibleFollowerCount(snap.followers, null); });
-    await writeManyWithRetry(plausibleExtraSnapshots, function (snap) {
-      return writeFollowerSnapshot(cfg, snap.platform, snap.date, snap.followers).catch(function (e) {
-        console.log(snap.platform + ' reconstructed snapshot ' + snap.date + ' failed: ' + e);
-        return null;
-      });
-    }, function (snap) { return snap.platform + ' · ' + snap.date; });
+    extraSnapshots.forEach(function (snap) {
+      if (isImplausibleFollowerCount(snap.followers, null)) return;
+      (snapshots[snap.platform] = snapshots[snap.platform] || {})[snap.date] = snap.followers;
+    });
+    for (var name of Object.keys(snapshots)) {
+      try { await writeFollowerSnapshots(cfg, name, snapshots[name]); }
+      catch (e) { console.log(name + ' follower snapshots failed: ' + e); }
+    }
   }
 }
 

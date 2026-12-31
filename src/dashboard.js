@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { queryNotionDatabase, richTextToString, extractCod, buildShortsFilter } from './notion.js';
+import { queryNotionDatabase, richTextToString, extractCod, buildShortsFilter, readDatedRow, isBetterDatedRow } from './notion.js';
 import { isoDate } from './util.js';
 
 // "YouTube"/"Facebook"/"Instagram"/"TikTok" (as stored in the Channel Stats
@@ -266,6 +266,11 @@ export async function fetchLongFormRows(cfg, thumbMap) {
   var shared = !!cfg.DASHBOARD_SPLIT_BY_TIP;
   var dbId = shared ? cfg.NOTION_DATABASE_ID : cfg.LONG_FORM_NOTION_DATABASE_ID;
   if (!dbId) return out;
+  // In a shared database the sync writes long videos' YouTube views to the
+  // same column as the shorts'. LONG_FORM_YT_FIELD_NAME ("YT Views") belongs
+  // to the separate Long Form database, and on rows moved over from there it
+  // stays frozen at the number from the day of the move.
+  var rowCfg = shared ? Object.assign({}, cfg, { LONG_FORM_YT_FIELD_NAME: cfg.YT_FIELD_NAME }) : cfg;
   var cursor = null;
   do {
     var payload = {
@@ -276,7 +281,7 @@ export async function fetchLongFormRows(cfg, thumbMap) {
     var data = await queryNotionDatabase(cfg, dbId, payload);
     if (data.object === 'error') throw new Error('Long Form query failed: ' + data.message);
     (data.results || []).forEach(function (page) {
-      var row = buildLongFormRow(cfg, page, thumbMap);
+      var row = buildLongFormRow(rowCfg, page, thumbMap);
       if (row) out.push(row);
     });
     cursor = data.has_more ? data.next_cursor : null;
@@ -299,70 +304,44 @@ export async function fetchDashboardAudience(cfg) {
   return audience;
 }
 
-export async function fetchDashboardMonthlyViews(cfg) {
-  var monthly = { yt: {}, fb: {}, ig: {}, tt: {} };
-  if (!cfg.MONTHLY_VIEWS_DATABASE_ID) return monthly;
+// Reads a whole platform-per-date database into { platformKey: { date: value } }.
+// Where a platform has two rows for one date, isBetterDatedRow picks which one
+// counts - otherwise whichever Notion returned last would, stale or not.
+async function fetchDatedSeries(cfg, dbId, label, dateProperty, valueProperty, platforms, keyLength) {
+  var series = {}, best = {};
+  platforms.forEach(function (key) { series[key] = {}; best[key] = {}; });
+  if (!dbId) return series;
   var cursor = null;
   do {
     var payload = { page_size: 100 };
     if (cursor) payload.start_cursor = cursor;
-    var data = await queryNotionDatabase(cfg, cfg.MONTHLY_VIEWS_DATABASE_ID, payload);
-    if (data.object === 'error') throw new Error('Monthly Views query failed: ' + data.message);
+    var data = await queryNotionDatabase(cfg, dbId, payload);
+    if (data.object === 'error') throw new Error(label + ' query failed: ' + data.message);
     (data.results || []).forEach(function (page) {
-      var props = page.properties;
-      var key = platformKey(props['Platform'] && props['Platform'].select ? props['Platform'].select.name : null);
-      var monthStart = props['Month'] && props['Month'].date ? props['Month'].date.start : null;
-      var views = props['Views'] ? props['Views'].number : null;
-      if (!key || !monthStart || typeof views !== 'number') return;
-      monthly[key][monthStart.slice(0, 7)] = views;
+      var platform = page.properties['Platform'];
+      var key = platformKey(platform && platform.select ? platform.select.name : null);
+      var row = readDatedRow(page, dateProperty, valueProperty);
+      if (!series[key] || !row.date || typeof row.value !== 'number') return;
+      var date = row.date.slice(0, keyLength);
+      if (best[key][date] && !isBetterDatedRow(row, best[key][date])) return;
+      best[key][date] = row;
+      series[key][date] = row.value;
     });
     cursor = data.has_more ? data.next_cursor : null;
   } while (cursor);
-  return monthly;
+  return series;
 }
 
-export async function fetchDashboardDailyViews(cfg) {
-  var daily = { yt: {}, fb: {}, ig: {} };
-  if (!cfg.DAILY_VIEWS_DATABASE_ID) return daily;
-  var cursor = null;
-  do {
-    var payload = { page_size: 100 };
-    if (cursor) payload.start_cursor = cursor;
-    var data = await queryNotionDatabase(cfg, cfg.DAILY_VIEWS_DATABASE_ID, payload);
-    if (data.object === 'error') throw new Error('Daily Views query failed: ' + data.message);
-    (data.results || []).forEach(function (page) {
-      var props = page.properties;
-      var key = platformKey(props['Platform'] && props['Platform'].select ? props['Platform'].select.name : null);
-      var dateStart = props['Date'] && props['Date'].date ? props['Date'].date.start : null;
-      var views = props['Views'] ? props['Views'].number : null;
-      if (!key || !daily[key] || !dateStart || typeof views !== 'number') return;
-      daily[key][dateStart.slice(0, 10)] = views;
-    });
-    cursor = data.has_more ? data.next_cursor : null;
-  } while (cursor);
-  return daily;
+export function fetchDashboardMonthlyViews(cfg) {
+  return fetchDatedSeries(cfg, cfg.MONTHLY_VIEWS_DATABASE_ID, 'Monthly Views', 'Month', 'Views', ['yt', 'fb', 'ig', 'tt'], 7);
 }
 
-export async function fetchDashboardFollowerSnapshots(cfg) {
-  var daily = { yt: {}, fb: {}, ig: {}, tt: {} };
-  if (!cfg.FOLLOWER_SNAPSHOTS_DATABASE_ID) return daily;
-  var cursor = null;
-  do {
-    var payload = { page_size: 100 };
-    if (cursor) payload.start_cursor = cursor;
-    var data = await queryNotionDatabase(cfg, cfg.FOLLOWER_SNAPSHOTS_DATABASE_ID, payload);
-    if (data.object === 'error') throw new Error('Follower Snapshots query failed: ' + data.message);
-    (data.results || []).forEach(function (page) {
-      var props = page.properties;
-      var key = platformKey(props['Platform'] && props['Platform'].select ? props['Platform'].select.name : null);
-      var dateStart = props['Date'] && props['Date'].date ? props['Date'].date.start : null;
-      var followers = props['Followers'] ? props['Followers'].number : null;
-      if (!key || !dateStart || typeof followers !== 'number') return;
-      daily[key][dateStart.slice(0, 10)] = followers;
-    });
-    cursor = data.has_more ? data.next_cursor : null;
-  } while (cursor);
-  return daily;
+export function fetchDashboardDailyViews(cfg) {
+  return fetchDatedSeries(cfg, cfg.DAILY_VIEWS_DATABASE_ID, 'Daily Views', 'Date', 'Views', ['yt', 'fb', 'ig'], 10);
+}
+
+export function fetchDashboardFollowerSnapshots(cfg) {
+  return fetchDatedSeries(cfg, cfg.FOLLOWER_SNAPSHOTS_DATABASE_ID, 'Follower Snapshots', 'Date', 'Followers', ['yt', 'fb', 'ig', 'tt'], 10);
 }
 
 // Builds the dashboard from templates/DashboardTemplate.html (a

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDashboardRow, renderClientLinks, buildVideoDetail, claudeScoresOrNull, buildLongFormRow, buildDashboardShortsFilter, buildDashboardLongFilter } from './dashboard.js';
+import { buildDashboardRow, renderClientLinks, buildVideoDetail, claudeScoresOrNull, buildLongFormRow, buildDashboardShortsFilter, buildDashboardLongFilter, fetchDashboardMonthlyViews, fetchLongFormRows } from './dashboard.js';
 
 function page(props) {
   return { properties: props };
@@ -184,4 +184,31 @@ test('buildDashboardLongFilter selects posted Tip=Long rows', () => {
     { property: 'Postat?', checkbox: { equals: true } },
     { property: 'Tip', select: { equals: 'Long' } }
   ] });
+});
+
+function mockPages(t, pages) {
+  t.mock.method(globalThis, 'fetch', async function () {
+    return new Response(JSON.stringify({ object: 'list', results: pages, has_more: false }));
+  });
+}
+
+test('fetchDashboardMonthlyViews ignores outdated and zeroed duplicates, whatever order they come in', async (t) => {
+  function month(date, views, synced) {
+    return { id: date + views, properties: { Platform: { select: { name: 'Facebook' } }, Month: { date: { start: date } }, Views: { number: views }, 'Synced At': { date: { start: synced } } } };
+  }
+  mockPages(t, [
+    month('2026-09-01', 2100, '2026-12-31'), month('2026-09-01', 650, '2026-09-14'),
+    month('2025-03-01', 14000, '2026-09-01'), month('2025-03-01', 0, '2026-12-31')
+  ]);
+  var monthly = await fetchDashboardMonthlyViews({ MONTHLY_VIEWS_DATABASE_ID: 'm' });
+  assert.deepEqual(monthly, { yt: {}, fb: { '2026-09': 2100, '2025-03': 14000 }, ig: {}, tt: {} });
+});
+
+test('fetchLongFormRows reads the column the sync updates when long videos share the shorts database', async (t) => {
+  mockPages(t, [page({
+    'Data Postare': { date: { start: '2026-11-08' } }, 'Name': { title: [{ plain_text: 'Cat costa' }] },
+    'Cod': { rich_text: [{ plain_text: '26-08' }] }, 'YT Views': { number: 1400 }, 'V7Z - Yt Shorts': { number: 1500 }
+  })]);
+  var cfg = { NOTION_DATABASE_ID: 'v', DASHBOARD_SPLIT_BY_TIP: true, YT_FIELD_NAME: 'V7Z - Yt Shorts', LONG_FORM_YT_FIELD_NAME: 'YT Views' };
+  assert.equal((await fetchLongFormRows(cfg, {}))[0][2], 1500);
 });

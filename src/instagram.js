@@ -1,6 +1,6 @@
 import { fetchGraphJson } from './http.js';
 import { GRAPH_API_VERSION } from './config.js';
-import { matchContent, findById, buildPlatformReport } from './notion.js';
+import { matchContent, findById, buildPlatformReport, settleSharedPosts } from './notion.js';
 import { monthRangeSince, isoDate, mapWithConcurrency } from './util.js';
 
 // Both insight fetches below are one call per media with no batched
@@ -138,7 +138,7 @@ export async function syncInstagram(cfg, rows, durationByPageId) {
     var avgWatchTimeS = typeof m.ig_reels_avg_watch_time === 'number' ? Math.round(m.ig_reels_avg_watch_time) / 1000 : null;
     var avgWatchPct = (avgWatchTimeS !== null && duration) ? Math.round((avgWatchTimeS / duration) * 1000) / 10 : null;
     results.push({
-      row: p.row, views: views, isNewMatch: true, method: p.method, score: p.score, url: candidate ? candidate.permalink : null,
+      row: p.row, postId: p.id, views: views, isNewMatch: true, method: p.method, score: p.score, url: candidate ? candidate.permalink : null,
       likes: typeof m.likes === 'number' ? m.likes : null,
       comments: typeof m.comments === 'number' ? m.comments : null,
       saves: typeof m.saved === 'number' ? m.saved : null,
@@ -146,7 +146,11 @@ export async function syncInstagram(cfg, rows, durationByPageId) {
       hookRate: hookRate, avgWatchTimeS: avgWatchTimeS, avgWatchPct: avgWatchPct
     });
   });
-  return buildPlatformReport(rows, results);
+  var settled = settleSharedPosts(results, media, function (row) {
+    var saved = row.instagramUrl && media.find(function (m) { return m.permalink === row.instagramUrl; });
+    return saved ? saved.id : null;
+  });
+  return buildPlatformReport(rows, settled.results, settled.released);
 }
 
 // --- Instagram: account-level "views" metric - total_value only, capped at 30-day windows ---
@@ -266,11 +270,12 @@ export async function fetchInstagramDailyFollowers(cfg, start, end, currentCount
 }
 
 // Sums metric_type=total_value "views" over [start, end) by splitting into
-// <=30-day sub-windows - Meta's hard cap for this metric+mode.
+// <=30-day sub-windows - Meta's hard cap for this metric+mode. null if any
+// sub-window failed: a partial sum would be stored as if it were the total.
 export async function fetchInstagramViewsTotalForRange(cfg, igUserId, start, end) {
   var MAX_CHUNK_MS = 30 * 24 * 60 * 60 * 1000;
   var total = 0;
-  var gotAny = false;
+  var gotAny = false, failed = false;
   var chunkStart = new Date(start);
 
   while (chunkStart < end) {
@@ -282,6 +287,7 @@ export async function fetchInstagramViewsTotalForRange(cfg, igUserId, start, end
       '&access_token=' + cfg.FB_PAGE_ACCESS_TOKEN;
     var data = await fetchGraphJson(url);
     if (data.error) {
+      failed = true;
       console.log('Instagram views fetch failed for ' + isoDate(chunkStart) + '..' + isoDate(chunkEnd) + ': ' + JSON.stringify(data.error));
     } else {
       var totalValue = (data.data && data.data.length && data.data[0].total_value) ? data.data[0].total_value.value : null;
@@ -290,5 +296,5 @@ export async function fetchInstagramViewsTotalForRange(cfg, igUserId, start, end
     chunkStart = chunkEnd;
   }
 
-  return gotAny ? total : null;
+  return gotAny && !failed ? total : null;
 }

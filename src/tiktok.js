@@ -1,5 +1,5 @@
 import { fetchJson } from './http.js';
-import { matchContent, findById, buildPlatformReport } from './notion.js';
+import { matchContent, findById, buildPlatformReport, settleSharedPosts } from './notion.js';
 import { isoDate, dateKeyInTz } from './util.js';
 
 // Zernio's analytics edge lists a TikTok account's posts, including ones
@@ -126,7 +126,7 @@ export async function syncTikTok(cfg, rows) {
     if (videoId) {
       var stats = listed ? listed.stats : await fetchTikTokAnalytics(cfg, videoId);
       if (!stats) continue;
-      results.push({ row: row, views: stats.views, isNewMatch: false, method: 'manual-url', score: null, url: null,
+      results.push({ row: row, postId: videoId, views: stats.views, isNewMatch: false, method: 'manual-url', score: null, url: null,
         likes: stats.likes, comments: stats.comments, shares: stats.shares, saves: stats.saves });
       continue;
     }
@@ -137,15 +137,17 @@ export async function syncTikTok(cfg, rows) {
     claimedIds[c.id] = true;
     results.push(newMatchResult(row, c, m.method, m.score));
   }
+  var settled = settleSharedPosts(results, candidates, function (row) { return row.tiktokUrl ? extractTikTokId(row.tiktokUrl) : null; });
+  results = settled.results;
   // Only after every row had its chance at a text match, so this can't take
   // a post that belongs to a row further down the list.
   matchOnlyPostOfDay(rows, matchedPageIds, candidates, claimedIds).forEach(function (m) {
     results.push(newMatchResult(m.row, m.candidate, 'only post that day, caption differs from Text', null));
   });
-  return buildPlatformReport(rows, results);
+  return buildPlatformReport(rows, results, settled.released);
 }
 
 function newMatchResult(row, c, method, score) {
-  return { row: row, views: c.stats.views, isNewMatch: true, method: method, score: score, url: c.url,
+  return { row: row, postId: c.id, views: c.stats.views, isNewMatch: true, method: method, score: score, url: c.url,
     likes: c.stats.likes, comments: c.stats.comments, shares: c.stats.shares, saves: c.stats.saves };
 }

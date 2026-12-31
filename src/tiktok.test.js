@@ -80,3 +80,19 @@ test('syncTikTok falls back to the only post of the day after text matching', as
   assert.equal(byRow.differs.isNewMatch, true);
   assert.deepEqual(report.unmatched.map(function (r) { return r.pageId; }), ['not-on-tiktok']);
 });
+
+test('syncTikTok takes a post back from a long video and does not hand it out again by date', async function (t) {
+  var url = 'https://www.tiktok.com/@x/video/201';
+  t.mock.method(globalThis, 'fetch', async function () {
+    return new Response(JSON.stringify({ posts: [
+      { platform: 'tiktok', platformPostUrl: url, publishedAt: '2026-11-07T15:00:00Z', content: 'Am pus vată și în perete, și pe fațadă.', analytics: { views: 100 } }
+    ] }));
+  });
+  var rows = [
+    row('long', '2026-11-08', { text: '', tip: 'Long', tiktokUrl: url }),
+    row('short', '2026-11-07', { tiktokUrl: url })
+  ];
+  var report = await syncTikTok({ ZERNIO_API_KEY: 'k', ZERNIO_TIKTOK_ACCOUNT_ID: 'a' }, rows);
+  assert.deepEqual(report.results.map(function (r) { return r.row.pageId; }), ['short']);
+  assert.deepEqual(report.released.map(function (r) { return r.pageId; }), ['long']);
+});
