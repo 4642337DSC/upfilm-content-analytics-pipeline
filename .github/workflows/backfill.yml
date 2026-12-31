@@ -29,6 +29,7 @@ on:
           - clean-instagram-zero-views
           - clean-facebook-zero-views
           - shared-posts-preview
+          - missing-videos-preview
           - duplicate-rows-preview
           - clean-duplicate-rows
           - create-video-analysis-db

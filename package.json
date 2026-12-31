@@ -20,6 +20,7 @@
     "backfill:clean-instagram-zero-views": "node scripts/backfill-clean-instagram-zero-views.js",
     "backfill:clean-facebook-zero-views": "node scripts/backfill-clean-facebook-zero-views.js",
     "backfill:shared-posts-preview": "node scripts/preview-shared-posts.js",
+    "backfill:missing-videos-preview": "node scripts/preview-missing-videos.js",
     "backfill:duplicate-rows-preview": "node scripts/backfill-clean-duplicate-rows.js --preview",
     "backfill:clean-duplicate-rows": "node scripts/backfill-clean-duplicate-rows.js",
     "backfill:clean-follower-snapshots": "node scripts/backfill-clean-follower-snapshots.js",
