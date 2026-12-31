@@ -1,6 +1,6 @@
 import { fetchJson } from './http.js';
 import { matchContent, findById, buildPlatformReport } from './notion.js';
-import { isoDate } from './util.js';
+import { isoDate, dateKeyInTz } from './util.js';
 
 // Zernio's analytics edge lists a TikTok account's posts, including ones
 // published outside Zernio (source=external), each with its public
@@ -67,6 +67,40 @@ export async function fetchTikTokPosts(cfg, since) {
   return Object.keys(byId).map(function (k) { return byId[k]; });
 }
 
+// Second chance for rows whose "Text" doesn't resemble the TikTok caption
+// (captions get edited or left out when posting on TikTok): links a row to a
+// post when both are the only option for that day - one tracked row in Notion
+// with that date, and one listed post not already linked to another row. Any
+// ambiguity means no link. Strictly same-day, unlike matchContent's +/-1 day,
+// because there is no text left to confirm the match.
+//
+// Rows with something in "TikTok URL" are never touched (a pasted link is a
+// human decision, even one we can't read an id from), and neither are photo
+// posts, which aren't the video a row tracks.
+export function matchOnlyPostOfDay(rows, matchedPageIds, candidates, claimedIds) {
+  var rowsByDay = {}, postsByDay = {};
+  rows.forEach(function (r) {
+    if (!r.postDate) return;
+    var day = dateKeyInTz(r.postDate);
+    (rowsByDay[day] = rowsByDay[day] || []).push(r);
+  });
+  candidates.forEach(function (c) {
+    if (claimedIds[c.id] || /\/photo\//.test(c.url || '')) return;
+    var day = dateKeyInTz(c.publishedAt);
+    (postsByDay[day] = postsByDay[day] || []).push(c);
+  });
+
+  var matches = [];
+  Object.keys(postsByDay).forEach(function (day) {
+    var dayRows = rowsByDay[day] || [];
+    if (postsByDay[day].length !== 1 || dayRows.length !== 1) return;
+    var row = dayRows[0];
+    if (row.tiktokUrl || matchedPageIds[row.pageId]) return;
+    matches.push({ row: row, candidate: postsByDay[day][0] });
+  });
+  return matches;
+}
+
 export async function syncTikTok(cfg, rows) {
   var since = new Date();
   rows.forEach(function (r) {
@@ -80,6 +114,12 @@ export async function syncTikTok(cfg, rows) {
   console.log('TikTok: ' + candidates.length + ' posts listed from Zernio');
 
   var results = [];
+  var matchedPageIds = {};
+  var claimedIds = {};
+  rows.forEach(function (r) {
+    var id = r.tiktokUrl ? extractTikTokId(r.tiktokUrl) : null;
+    if (id) claimedIds[id] = true;
+  });
   for (var row of rows) {
     var videoId = row.tiktokUrl ? extractTikTokId(row.tiktokUrl) : null;
     var listed = videoId ? findById(candidates, videoId) : null;
@@ -93,8 +133,19 @@ export async function syncTikTok(cfg, rows) {
     var m = matchContent(row.postDate, row.text, candidates);
     if (!m) continue;
     var c = findById(candidates, m.id);
-    results.push({ row: row, views: c.stats.views, isNewMatch: true, method: m.method, score: m.score, url: c.url,
-      likes: c.stats.likes, comments: c.stats.comments, shares: c.stats.shares, saves: c.stats.saves });
+    matchedPageIds[row.pageId] = true;
+    claimedIds[c.id] = true;
+    results.push(newMatchResult(row, c, m.method, m.score));
   }
+  // Only after every row had its chance at a text match, so this can't take
+  // a post that belongs to a row further down the list.
+  matchOnlyPostOfDay(rows, matchedPageIds, candidates, claimedIds).forEach(function (m) {
+    results.push(newMatchResult(m.row, m.candidate, 'only post that day, caption differs from Text', null));
+  });
   return buildPlatformReport(rows, results);
+}
+
+function newMatchResult(row, c, method, score) {
+  return { row: row, views: c.stats.views, isNewMatch: true, method: method, score: score, url: c.url,
+    likes: c.stats.likes, comments: c.stats.comments, shares: c.stats.shares, saves: c.stats.saves };
 }
