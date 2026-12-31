@@ -19,6 +19,7 @@ on:
           - thumbnails
           - monthly-views
           - tiktok-monthly
+          - tiktok-preview
           - create-daily-views-db
           - daily-views
           - create-follower-snapshots-db

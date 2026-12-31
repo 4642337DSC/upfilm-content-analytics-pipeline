@@ -11,6 +11,7 @@
     "backfill:thumbnails": "node scripts/backfill-thumbnails.js",
     "backfill:monthly-views": "node scripts/backfill-monthly-views.js",
     "backfill:tiktok-monthly": "node scripts/backfill-tiktok-monthly.js",
+    "backfill:tiktok-preview": "node scripts/preview-tiktok-matches.js",
     "backfill:create-daily-views-db": "node scripts/backfill-create-daily-views-db.js",
     "backfill:daily-views": "node scripts/backfill-daily-views.js",
     "backfill:create-follower-snapshots-db": "node scripts/backfill-create-follower-snapshots-db.js",
