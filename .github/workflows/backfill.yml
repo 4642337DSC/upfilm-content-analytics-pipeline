@@ -30,6 +30,7 @@ on:
           - clean-facebook-zero-views
           - shared-posts-preview
           - missing-videos-preview
+          - compare-facebook-reels
           - duplicate-rows-preview
           - clean-duplicate-rows
           - create-video-analysis-db
