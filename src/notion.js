@@ -461,7 +461,7 @@ export function settleSharedPosts(results, candidates, savedIdOf) {
     if (byPost[postId].length < 2) return;
     var post = findById(candidates, postId);
     var ranked = byPost[postId]
-      .map(function (r) { return { result: r, fit: fitOf(r.row, post) }; })
+      .map(function (r) { return { result: r, fit: fitOf(r.row, post, savedIdOf(r.row) === postId) }; })
       .sort(function (a, b) { return compareFit(b.fit, a.fit); });
     ranked.slice(1).forEach(function (loser) {
       if (compareFit(ranked[0].fit, loser.fit) === 0) {
@@ -479,10 +479,11 @@ export function settleSharedPosts(results, candidates, savedIdOf) {
 // Strongest evidence first: the caption is the row's Text or the title
 // (YouTube only) is its Name, then the caption mentions the Name, then the
 // kind of row (posts on these feeds are shorts unless something says
-// otherwise), then the closest date. The title has to count as much as the
+// otherwise), then the closest date, then the row already linked to it - so
+// emptying the link on the wrong row settles a tie for good. The title has to count as much as the
 // Text: a long video's description loosely resembles the Text of other rows
 // about the same house, which alone would hand the video to one of them.
-function fitOf(row, post) {
+function fitOf(row, post, linked) {
   var caption = normalize(post && post.text), title = normalize(post && post.title), name = normalize(row.name);
   var text = diceCoefficient(normalize(row.text), caption);
   var titled = diceCoefficient(name, title);
@@ -492,7 +493,8 @@ function fitOf(row, post) {
     Math.max(text >= TEXT_MATCH_THRESHOLD ? text : 0, titled >= 0.8 ? titled : 0),
     named ? 1 : 0,
     tip.indexOf('Short') !== -1 ? 2 : tip.indexOf('Long') !== -1 ? 1 : 0,
-    post && row.postDate ? -daysApart(row.postDate, post.publishedAt) : 0
+    post && row.postDate ? -daysApart(row.postDate, post.publishedAt) : 0,
+    linked ? 1 : 0
   ];
 }
 

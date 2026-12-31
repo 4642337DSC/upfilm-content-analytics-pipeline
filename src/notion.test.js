@@ -215,6 +215,7 @@ test('settleSharedPosts falls back to the closest date, and leaves a true tie al
   var sameDay = claim('A', { postDate: '2026-11-07' }), dayAfter = claim('B', { postDate: '2026-11-08' });
   assert.deepEqual(settle([dayAfter, sameDay]).kept, ['A']);
   assert.deepEqual(settle([claim('A'), claim('B')]), { kept: ['A', 'B'], released: [] });
+  assert.deepEqual(settle([claim('A', { saved: null }), claim('B')]), { kept: ['B'], released: [] }); // A's link was removed by hand
 });
 
 test('settleSharedPosts drops a new wrong match without emptying what the row links to', () => {
