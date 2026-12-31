@@ -10,6 +10,7 @@ import { syncTikTok } from '../src/tiktok.js';
 // src/notion.js), with the exact values that would be emptied. Writes nothing.
 var cfg = getConfig();
 requireConfig(cfg);
+cfg.YOUTUBE_REFRESH_TOKEN = null; // skips the slow per-video retention calls, which matching doesn't use
 
 var rows = await fetchNotionRows(cfg);
 var none = { results: [], released: [] };

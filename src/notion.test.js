@@ -205,8 +205,10 @@ test('settleSharedPosts treats an untagged row as a short when neither has Text'
 test('settleSharedPosts leaves a YouTube long video with the row named after it', () => {
   var long = claim('Cum am construit o casă nZEB+ în pădure', { tip: 'Long' });
   var untagged = claim('Poze Budeasa');
-  var photos = claim('Poze - Casa Szabo, Budeasa', { tip: 'Static' });
-  assert.deepEqual(settle([photos, untagged, long], { title: 'Cum am construit o casă nZEB+ în pădure', text: 'Descriere lungă' }).kept, [long.row.name]);
+  // Its Text is about the same house, so it loosely matches the video's description.
+  var photos = claim('Poze - Casa Szabo, Budeasa', { tip: 'Static', text: 'Am construit o casă nZEB+ în pădure, la Budeasa, pe structură de lemn.' });
+  var post = { title: 'Cum am construit o casă nZEB+ în pădure', text: 'În acest video vezi cum am construit la Budeasa o casă pe structură de lemn, în mijlocul pădurii.' };
+  assert.deepEqual(settle([photos, untagged, long], post).kept, [long.row.name]);
 });
 
 test('settleSharedPosts falls back to the closest date, and leaves a true tie alone', () => {

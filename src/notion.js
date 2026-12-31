@@ -465,7 +465,7 @@ export function settleSharedPosts(results, candidates, savedIdOf) {
       .sort(function (a, b) { return compareFit(b.fit, a.fit); });
     ranked.slice(1).forEach(function (loser) {
       if (compareFit(ranked[0].fit, loser.fit) === 0) {
-        console.log('"' + ranked[0].result.row.name + '" and "' + loser.result.row.name + '" share post ' + postId + ' and nothing tells them apart - check them by hand.');
+        console.log('"' + ranked[0].result.row.name + '" and "' + loser.result.row.name + '" share post ' + postId + ' and nothing tells them apart - check them by hand. The post says: ' + JSON.stringify(((post && (post.title || post.text)) || '').slice(0, 200)));
         return;
       }
       console.log('Post ' + postId + ' belongs to "' + ranked[0].result.row.name + '", not "' + loser.result.row.name + '".');
@@ -476,16 +476,20 @@ export function settleSharedPosts(results, candidates, savedIdOf) {
   return { results: results.filter(function (r) { return dropped.indexOf(r) === -1; }), released: released };
 }
 
-// Strongest evidence first: the caption matches the row's Text, the caption
-// or title is the row's Name, the kind of row (posts on these feeds are
-// shorts unless something says otherwise), then the closest date.
+// Strongest evidence first: the caption is the row's Text or the title
+// (YouTube only) is its Name, then the caption mentions the Name, then the
+// kind of row (posts on these feeds are shorts unless something says
+// otherwise), then the closest date. The title has to count as much as the
+// Text: a long video's description loosely resembles the Text of other rows
+// about the same house, which alone would hand the video to one of them.
 function fitOf(row, post) {
   var caption = normalize(post && post.text), title = normalize(post && post.title), name = normalize(row.name);
   var text = diceCoefficient(normalize(row.text), caption);
-  var named = name.length >= 8 && ((' ' + caption + ' ').indexOf(' ' + name + ' ') !== -1 || diceCoefficient(name, title) >= 0.8);
+  var titled = diceCoefficient(name, title);
+  var named = name.length >= 8 && (' ' + caption + ' ').indexOf(' ' + name + ' ') !== -1;
   var tip = row.tip || 'Short'; // shorts are often left untagged
   return [
-    text >= TEXT_MATCH_THRESHOLD ? text : 0,
+    Math.max(text >= TEXT_MATCH_THRESHOLD ? text : 0, titled >= 0.8 ? titled : 0),
     named ? 1 : 0,
     tip.indexOf('Short') !== -1 ? 2 : tip.indexOf('Long') !== -1 ? 1 : 0,
     post && row.postDate ? -daysApart(row.postDate, post.publishedAt) : 0
