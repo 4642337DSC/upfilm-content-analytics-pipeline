@@ -7,7 +7,13 @@ on:
     # drifts by an hour for half the year - not worth extra complexity for
     # a once-a-day analytics sync.
     - cron: '0 4 * * *'
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      client:
+        description: Which client to sync
+        type: choice
+        default: all
+        options: [all, isogreen, miradex, darcomenergy, panoramaferestre]
 
 jobs:
   sync:
@@ -15,7 +21,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        client: [isogreen, miradex, darcomenergy, panoramaferestre]
+        # Scheduled runs have no inputs, so they always cover every client.
+        client: ${{ fromJSON((inputs.client && inputs.client != 'all') && format('["{0}"]', inputs.client) || '["isogreen","miradex","darcomenergy","panoramaferestre"]') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -106,7 +113,10 @@ jobs:
             mv "$d" "dist/clients/$client"
           done
 
+      # The index lists the clients built in this run, so a one-client run
+      # leaves the published one alone.
       - name: Build clients index
+        if: ${{ !inputs.client || inputs.client == 'all' }}
         run: npm run build:clients-index
 
       # SiteBunker's firewall blocks inbound connections from GitHub Actions'
