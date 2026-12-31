@@ -1,4 +1,7 @@
 import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import ffmpeg from 'ffmpeg-static';
 import { getConfig, requireConfig, GRAPH_API_VERSION } from '../src/config.js';
 import { fetchAllFacebookVideos, fetchFacebookVideoInsights } from '../src/facebook.js';
 
@@ -30,6 +33,7 @@ for (var id of IDS) {
   var s = await graph(id + '?fields=source');
   if (s.source) {
     var b = Buffer.from(await (await fetch(s.source)).arrayBuffer());
+    fs.writeFileSync('/tmp/' + id + '.mp4', b);
     console.log('FILE ' + b.length + ' bytes, sha256 ' + crypto.createHash('sha256').update(b).digest('hex').slice(0, 16));
   }
   if (item.picture) await image(id + '-cover', item.picture);
@@ -42,4 +46,20 @@ for (var id of IDS) {
 console.log('Same length (within 1.5s) or posted 19-24 July 2026:');
 all.filter(function (v) { return v.id !== IDS[0] && ((v.length && Math.abs(v.length - (all.find(function (x) { return x.id === IDS[0]; }) || {}).length) < 1.5) || (v.publishedAt >= '2026-07-19' && v.publishedAt < '2026-07-25')); })
   .forEach(function (v) { console.log([v.publishedAt, v.id, v.length, (v.text || '').replace(/\s+/g, ' ').slice(0, 80)].join(' | ')); });
+// One 32x56 grey frame every 2 seconds, compared with the other upload's.
+var W = 32, H = 56;
+var raw = IDS.map(function (id) {
+  return execFileSync(ffmpeg, ['-v', 'error', '-i', '/tmp/' + id + '.mp4', '-vf', 'fps=1/2,scale=' + W + ':' + H + ',format=gray', '-f', 'rawvideo', '-'], { maxBuffer: 1e8 });
+});
+var n = Math.min(raw[0].length, raw[1].length) / (W * H), out = [];
+for (var k = 0; k < n; k++) {
+  var sum = 0;
+  for (var px = 0; px < W * H; px++) sum += Math.abs(raw[0][k * W * H + px] - raw[1][k * W * H + px]);
+  out.push((sum / (W * H)).toFixed(1));
+}
+console.log('FRAMES ' + raw.map(function (r) { return r.length / (W * H); }).join('/') + ' | mean grey difference (0-255) every 2s: ' + out.join(' '));
+IDS.forEach(function (id) {
+  var jpg = execFileSync(ffmpeg, ['-v', 'error', '-i', '/tmp/' + id + '.mp4', '-vf', 'fps=1/8,scale=108:-2,tile=12x1', '-frames:v', '1', '-q:v', '6', '-f', 'mjpeg', '-'], { maxBuffer: 1e8 });
+  console.log('IMG ' + id + '-sheet ' + jpg.toString('base64'));
+});
 console.log('Nothing was written.');
