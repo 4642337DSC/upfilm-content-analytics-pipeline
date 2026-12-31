@@ -480,9 +480,10 @@ export function settleSharedPosts(results, candidates, savedIdOf) {
 // (YouTube only) is its Name, then the caption mentions the Name, then the
 // kind of row (posts on these feeds are shorts unless something says
 // otherwise), then the closest date, then the row already linked to it - so
-// emptying the link on the wrong row settles a tie for good. The title has to count as much as the
-// Text: a long video's description loosely resembles the Text of other rows
-// about the same house, which alone would hand the video to one of them.
+// emptying the link on the wrong row settles a tie for good. The title has to
+// count as much as the Text: a long video's description loosely resembles the
+// Text of other rows about the same house, which alone would hand the video
+// to one of them.
 function fitOf(row, post, linked) {
   var caption = normalize(post && post.text), title = normalize(post && post.title), name = normalize(row.name);
   var text = diceCoefficient(normalize(row.text), caption);
