@@ -2,13 +2,22 @@ import { getConfig } from '../src/config.js';
 import { fetchNotionRows } from '../src/notion.js';
 import { fetchTikTokPosts, extractTikTokId, syncTikTok } from '../src/tiktok.js';
 import { dateKeyInTz } from '../src/util.js';
+import { fetchJson } from '../src/http.js';
+import { quietLogIfPrivate } from '../src/private.js';
 
 // Read-only: prints which TikTok posts the next sync would newly link to
 // Notion rows, and which recent posts it can't place. Writes nothing.
 var cfg = getConfig();
+quietLogIfPrivate(cfg);
 if (!cfg.ZERNIO_API_KEY || !cfg.ZERNIO_TIKTOK_ACCOUNT_ID) {
   throw new Error('This client has no TikTok account configured (ZERNIO_API_KEY / ZERNIO_TIKTOK_ACCOUNT_ID).');
 }
+
+// An empty listing looks the same whether the key is wrong or the account has
+// no posts yet, so say which it is.
+var accounts = await fetchJson('https://zernio.com/api/v1/accounts', { headers: { Authorization: 'Bearer ' + cfg.ZERNIO_API_KEY } });
+var known = ((accounts && accounts.accounts) || []).some(function (a) { return a._id === cfg.ZERNIO_TIKTOK_ACCOUNT_ID; });
+console.log('TikTok account ' + (known ? 'found' : 'not found') + ' with this Zernio key');
 
 var rows = await fetchNotionRows(cfg);
 var report = await syncTikTok(cfg, rows);

@@ -50,6 +50,9 @@ var HARMLESS = [
   /^Fetching (YouTube|Facebook|Instagram) daily views/,
   /^Writing \d+ (YouTube|Facebook|Instagram) day\(s\)/,
   /^Daily Views backfill complete/,
+  /^TikTok account (not )?found/,
+  /^TikTok: \d+ posts listed from Zernio/,
+  /^\nWould newly link \d+ row\(s\)/,
   /^YouTube OAuth not configured/,
   /^FB_PAGE_ID\/FB_PAGE_ACCESS_TOKEN not configured/
 ];
@@ -80,5 +83,10 @@ export function quietLogIfPrivate(cfg) {
     if (line) print(line);
   }
   console.log = console.error = console.warn = console.info = quiet;
+  // Node would print the whole error itself, API replies included.
+  process.on('uncaughtException', function (e) {
+    print(publicLogLine(e) || 'Stopped');
+    process.exit(1);
+  });
   print('Private client: this log is public, so it only names steps that failed.');
 }

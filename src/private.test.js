@@ -55,6 +55,8 @@ test('the public log names the failed step, not the content', () => {
     'Notion query failed (a Notion database is not shared with the connection)');
   assert.equal(publicLogLine('Instagram sync failed: Error: {"message":"x","code":190}'), 'Instagram sync failed (error 190)');
   assert.equal(publicLogLine('"Some title" and "Other" share post 1'), null);
+  assert.equal(publicLogLine('\nWould newly link 1 row(s):'), '\nWould newly link 1 row(s)');
+  assert.equal(publicLogLine('- 2027-01-01 "Some title" -> https://x | 5 views'), null);
   assert.equal(publicLogLine('Thumbnails: no match for 1 row(s): A-1'), null);
 });
 
