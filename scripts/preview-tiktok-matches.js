@@ -4,7 +4,6 @@ import { fetchTikTokPosts, extractTikTokId, syncTikTok } from '../src/tiktok.js'
 import { dateKeyInTz } from '../src/util.js';
 import { fetchJson } from '../src/http.js';
 import { quietLogIfPrivate } from '../src/private.js';
-import { metaAccountsOf, syncMetaFromZernio } from '../src/zernio.js';
 
 // Read-only: prints which TikTok posts the next sync would newly link to
 // Notion rows, and which recent posts it can't place. Writes nothing.
@@ -21,14 +20,6 @@ var known = ((accounts && accounts.accounts) || []).some(function (a) { return a
 console.log('TikTok account ' + (known ? 'found' : 'not found') + ' with this Zernio key');
 
 var rows = await fetchNotionRows(cfg);
-if (cfg.ZERNIO_OWN_KEY) {
-  var meta = await metaAccountsOf(cfg);
-  for (var [platform, label] of [['instagram', 'Instagram'], ['facebook', 'Facebook']]) {
-    if (!meta[platform]) { console.log(label + ': not connected in Zernio'); continue; }
-    var found = await syncMetaFromZernio(cfg, rows, platform, meta[platform]._id, {});
-    console.log(label + ': would match ' + found.results.length + ' row(s)');
-  }
-}
 var report = await syncTikTok(cfg, rows);
 var linkedIds = {};
 rows.forEach(function (r) {

@@ -1,7 +1,6 @@
 import { fetchJson } from './http.js';
 import { matchContent, findById, buildPlatformReport, settleSharedPosts } from './notion.js';
-import { dateKeyInTz } from './util.js';
-import { listZernioPosts } from './zernio.js';
+import { isoDate, dateKeyInTz } from './util.js';
 
 // Zernio's analytics edge lists a TikTok account's posts, including ones
 // published outside Zernio (source=external), each with its public
@@ -46,9 +45,25 @@ export function toCandidate(post) {
   return { id: String(id), text: post.content || '', publishedAt: post.publishedAt, url: url, stats: statsFromAnalytics(post.analytics) };
 }
 
+// Walks GET /v1/analytics in <=365-day windows (Zernio's max range) back to
+// `since`, paging through each window.
 export async function fetchTikTokPosts(cfg, since) {
+  var headers = { Authorization: 'Bearer ' + cfg.ZERNIO_API_KEY };
   var byId = {};
-  (await listZernioPosts(cfg, 'tiktok', cfg.ZERNIO_TIKTOK_ACCOUNT_ID, since)).forEach(function (p) { var c = toCandidate(p); if (c) byId[c.id] = c; });
+  var to = new Date();
+  var floor = new Date(since.getTime() - 86400000);
+  while (to > floor) {
+    var from = new Date(Math.max(floor.getTime(), to.getTime() - 360 * 86400000));
+    for (var page = 1; page <= 50; page++) {
+      var url = 'https://zernio.com/api/v1/analytics?platform=tiktok&accountId=' + cfg.ZERNIO_TIKTOK_ACCOUNT_ID +
+        '&fromDate=' + isoDate(from) + '&toDate=' + isoDate(to) + '&limit=100&page=' + page;
+      var data = await fetchJson(url, { headers: headers });
+      var posts = (data && data.posts) || [];
+      posts.forEach(function (p) { var c = toCandidate(p); if (c) byId[c.id] = c; });
+      if (posts.length < 100) break;
+    }
+    to = new Date(from.getTime() - 86400000);
+  }
   return Object.keys(byId).map(function (k) { return byId[k]; });
 }
 
