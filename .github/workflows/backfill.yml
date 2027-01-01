@@ -64,7 +64,8 @@ jobs:
           # Shared across clients - same Google Cloud project / Notion integration / Zernio account.
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
-          ZERNIO_API_KEY: ${{ secrets.ZERNIO_API_KEY }}
+          # p1's TikTok is in a Zernio account of its own, so it has its own key.
+          ZERNIO_API_KEY: ${{ secrets[github.event.inputs.client == 'p1' && 'P1_ZERNIO_API_KEY' || 'ZERNIO_API_KEY'] }}
           # Per-client - looked up as <CLIENT>_<NAME> from repo secrets.
           NOTION_DATABASE_ID: ${{ secrets[format('{0}_NOTION_DATABASE_ID', github.event.inputs.client)] }}
           LONG_FORM_NOTION_DATABASE_ID: ${{ secrets[format('{0}_LONG_FORM_NOTION_DATABASE_ID', github.event.inputs.client)] }}
