@@ -15,6 +15,7 @@ import { syncThumbnails } from './thumbnails.js';
 import { buildDashboard } from './dashboard.js';
 import { buildReportsApp } from './reports.js';
 import { writeSyncSummary } from './summary.js';
+import { metaAccountsOf, syncMetaFromZernio } from './zernio.js';
 import { isPrivateClient, quietLogIfPrivate, writePrivatePage } from './private.js';
 
 var __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -72,6 +73,14 @@ export async function syncAllViews() {
   if (fbEnabled) {
     try { fb = await syncFacebook(cfg, rows); } catch (e) { console.log('Facebook sync failed: ' + e); }
     try { ig = await syncInstagram(cfg, rows, durationByPageId); } catch (e) { console.log('Instagram sync failed: ' + e); }
+  }
+  var meta = {};
+  try { meta = await metaAccountsOf(cfg); } catch (e) { console.log('Zernio accounts sync failed: ' + e); }
+  if (meta.facebook) {
+    try { fb = await syncMetaFromZernio(cfg, rows, 'facebook', meta.facebook._id, durationByPageId); } catch (e) { console.log('Facebook sync failed: ' + e); }
+  }
+  if (meta.instagram) {
+    try { ig = await syncMetaFromZernio(cfg, rows, 'instagram', meta.instagram._id, durationByPageId); } catch (e) { console.log('Instagram sync failed: ' + e); }
   }
   if (tiktokEnabled) {
     try { tt = await syncTikTok(cfg, rows); } catch (e) { console.log('TikTok sync failed: ' + e); }

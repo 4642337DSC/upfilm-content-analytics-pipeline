@@ -20,6 +20,9 @@ export function getConfig() {
     FB_PAGE_ID: process.env.FB_PAGE_ID || null,
     FB_PAGE_ACCESS_TOKEN: process.env.FB_PAGE_ACCESS_TOKEN || null,
     ZERNIO_API_KEY: process.env.ZERNIO_API_KEY || null,
+    // The key belongs to a Zernio account with only this client's profiles in it
+    // (see src/zernio.js).
+    ZERNIO_OWN_KEY: process.env.ZERNIO_OWN_KEY === 'true',
     ZERNIO_TIKTOK_ACCOUNT_ID: process.env.ZERNIO_TIKTOK_ACCOUNT_ID || null,
     CHANNEL_STATS_DATABASE_ID: process.env.CHANNEL_STATS_DATABASE_ID || null,
     MONTHLY_VIEWS_DATABASE_ID: process.env.MONTHLY_VIEWS_DATABASE_ID || null,

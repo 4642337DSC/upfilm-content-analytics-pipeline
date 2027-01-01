@@ -5,6 +5,7 @@ import { resolveInstagramUserId } from './instagram.js';
 import { fetchYouTubeFollowerHistoryForward } from './youtubeAnalytics.js';
 import { isImplausibleFollowerCount, latestPreciseSnapshot, looksApiRounded, isApiExact } from './followerSanity.js';
 import { isoDate } from './util.js';
+import { metaAccountsOf } from './zernio.js';
 
 // Don't reconstruct YouTube subscriber history forward across an unbounded
 // gap - if the newest precise snapshot is more than this many days old,
@@ -89,6 +90,12 @@ export async function syncAudience(cfg) {
       if (acct && acct.followersCount !== undefined) stats.TikTok = { followers: acct.followersCount };
     } catch (e) { console.log('TikTok audience fetch failed: ' + e); }
   }
+
+  try {
+    var meta = await metaAccountsOf(cfg);
+    if (meta.facebook && meta.facebook.followersCount !== undefined) stats.Facebook = { followers: meta.facebook.followersCount };
+    if (meta.instagram && meta.instagram.followersCount !== undefined) stats.Instagram = { followers: meta.instagram.followersCount };
+  } catch (e) { console.log('Zernio audience fetch failed: ' + e); }
 
   await writeAudienceStats(cfg, stats);
 
