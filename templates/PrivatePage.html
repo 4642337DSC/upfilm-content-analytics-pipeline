@@ -8,61 +8,37 @@
 <title>Private page</title>
 <style>
   :root { color-scheme: light dark; }
-  * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #f9f9f7; color: #0b0b0b; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
-  form { width: 100%; max-width: 360px; padding: 32px 24px; display: flex; flex-direction: column; gap: 12px; }
-  label { font-size: 17px; font-weight: 600; }
-  input, button { width: 100%; padding: 14px 16px; border-radius: 10px; font: inherit; font-size: 16px; }
-  input { border: 1px solid rgba(11,11,11,0.25); background: #fff; color: inherit; }
-  button { border: 0; background: #0b0b0b; color: #fff; font-weight: 600; cursor: pointer; }
-  button:disabled { opacity: 0.6; }
-  p { margin: 0; min-height: 1.4em; font-size: 14px; }
-  @media (prefers-color-scheme: dark) {
-    body { background: #0d0d0d; color: #fff; }
-    input { background: #1a1a19; border-color: rgba(255,255,255,0.3); }
-    button { background: #fff; color: #0b0b0b; }
-  }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #f9f9f7; color: #0b0b0b; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  p { margin: 0; padding: 24px; max-width: 360px; text-align: center; }
+  @media (prefers-color-scheme: dark) { body { background: #0d0d0d; color: #fff; } }
 </style>
 </head>
 <body>
-<form id="gate">
-  <input type="text" name="username" value="page" autocomplete="username" hidden>
-  <label for="password">Password</label>
-  <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
-  <button id="open" type="submit">Open</button>
-  <p id="message" role="status"></p>
-</form>
+<p id="message" role="status">Opening…</p>
 <script>
 (function () {
   var locked = /*__LOCKED__*/null;
-  var button = document.getElementById('open'), message = document.getElementById('message');
 
   function bytes(base64) {
-    return Uint8Array.from(atob(base64), function (c) { return c.charCodeAt(0); });
+    return Uint8Array.from(atob(base64.replace(/-/g, '+').replace(/_/g, '/')), function (c) { return c.charCodeAt(0); });
   }
 
-  async function unlock(password) {
-    var material = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
-    var key = await crypto.subtle.deriveKey(
-      { name: 'PBKDF2', hash: 'SHA-256', salt: bytes(locked.salt), iterations: locked.iterations },
-      material, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-    return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(locked.iv) }, key, bytes(locked.data)));
-  }
-
-  document.getElementById('gate').addEventListener('submit', async function (event) {
-    event.preventDefault();
-    button.disabled = true;
-    message.textContent = 'Opening…';
+  async function open() {
     try {
-      var html = await unlock(document.getElementById('password').value);
+      var key = await crypto.subtle.importKey('raw', bytes(location.hash.slice(1)), 'AES-GCM', false, ['decrypt']);
+      var html = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(locked.iv) }, key, bytes(locked.data)));
       document.open();
       document.write(html);
       document.close();
     } catch (e) {
-      button.disabled = false;
-      message.textContent = 'Wrong password.';
+      document.getElementById('message').textContent = 'This page only opens with its full link.';
     }
-  });
+  }
+
+  // Not before load: while this page is still being read, document.write would
+  // add to it instead of replacing it.
+  window.addEventListener('load', open);
+  window.addEventListener('hashchange', open);
 })();
 </script>
 </body>

@@ -12,7 +12,7 @@ on:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    # p1 has a password-protected page (see src/private.js) and isn't a
+    # p1 has a page that only opens with its private link (see src/private.js) and isn't a
     # client's - if it fails, the clients' pages must still be published.
     continue-on-error: ${{ matrix.client == 'p1' }}
     strategy:
@@ -38,7 +38,7 @@ jobs:
           # TIP_PROPERTY_TYPE below); miradex has no Tip filter (separate Long Form database
           # instead, see LONG_FORM_NOTION_DATABASE_ID).
           NOTION_FILTER_TIP: ${{ matrix.client == 'miradex' && 'false' || 'true' }}
-          PAGE_PASSWORD: ${{ matrix.client == 'p1' && secrets.P1_PAGE_PASSWORD || '' }}
+          PAGE_KEY: ${{ matrix.client == 'p1' && secrets.P1_PAGE_KEY || '' }}
           REVIEW_LINK_URL: ${{ matrix.client == 'darcomenergy' && 'review/' || '' }}
           TIP_PROPERTY_TYPE: ${{ (matrix.client == 'p1' || matrix.client == 'darcomenergy' || matrix.client == 'miradex' || matrix.client == 'panoramaferestre') && 'select' || '' }}
           YT_FIELD_NAME: ${{ matrix.client == 'miradex' && 'V7Z - Yt Shorts' || 'YouTube' }}

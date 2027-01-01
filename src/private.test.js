@@ -7,28 +7,28 @@ import { webcrypto } from 'node:crypto';
 import { encryptText, publicLogLine, writePrivatePage } from './private.js';
 import { buildClientsIndex } from './dashboard.js';
 
+var KEY = Buffer.alloc(32, 7).toString('base64url');
+
 // The same steps the locked page runs in the browser.
-async function unlock(locked, password) {
-  var subtle = webcrypto.subtle;
-  var b = function (s) { return Buffer.from(s, 'base64'); };
-  var material = await subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
-  var key = await subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: b(locked.salt), iterations: locked.iterations },
-    material, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-  return new TextDecoder().decode(await subtle.decrypt({ name: 'AES-GCM', iv: b(locked.iv) }, key, b(locked.data)));
+async function unlock(locked, key) {
+  var material = await webcrypto.subtle.importKey('raw', Buffer.from(key, 'base64url'), 'AES-GCM', false, ['decrypt']);
+  var text = await webcrypto.subtle.decrypt({ name: 'AES-GCM', iv: Buffer.from(locked.iv, 'base64') }, material, Buffer.from(locked.data, 'base64'));
+  return new TextDecoder().decode(text);
 }
 
 async function tempDir() { return fs.mkdtemp(path.join(os.tmpdir(), 'private-test-')); }
 
-test('an encrypted text opens with its password and with no other', async () => {
-  var locked = encryptText('căi ferate', 'right', 1000);
-  assert.equal(await unlock(locked, 'right'), 'căi ferate');
-  await assert.rejects(unlock(locked, 'wrong'));
+test('an encrypted text opens with its key and with no other', async () => {
+  var locked = encryptText('pagină', KEY);
+  assert.equal(await unlock(locked, KEY), 'pagină');
+  await assert.rejects(unlock(locked, Buffer.alloc(32, 8).toString('base64url')));
 });
 
-test('a private page is never written without a password', async () => {
+test('a private page is never written without a proper key', async () => {
   var build = await tempDir(), out = path.join(await tempDir(), 'p1');
   await fs.writeFile(path.join(build, 'index.html'), 'secret title');
-  await assert.rejects(writePrivatePage(build, out, null), /No page password set/);
+  await assert.rejects(writePrivatePage(build, out, null), /No valid page key/);
+  await assert.rejects(writePrivatePage(build, out, 'too-short'), /No valid page key/);
   await assert.rejects(fs.access(out));
 });
 
@@ -38,12 +38,12 @@ test('the published folder holds only the locked page, thumbnails included', asy
   await fs.writeFile(path.join(build, 'thumbs', 'A-1.jpg'), 'jpeg');
   await fs.writeFile(path.join(build, 'index.html'),
     '<h1>secret title</h1>\n<a class="reports-link" href="reports/">Monthly reports</a>\n<script>var RAW = [["x","thumbs/A-1.jpg"]];</script>');
-  await writePrivatePage(build, out, 'right', 1000);
+  await writePrivatePage(build, out, KEY);
 
   assert.deepEqual(await fs.readdir(out), ['index.html']);
   var page = await fs.readFile(path.join(out, 'index.html'), 'utf8');
   assert.equal(page.includes('secret title'), false);
-  var opened = await unlock(JSON.parse(/var locked = (\{.*\});/.exec(page)[1]), 'right');
+  var opened = await unlock(JSON.parse(/var locked = (\{.*\});/.exec(page)[1]), KEY);
   assert.match(opened, /secret title/);
   assert.match(opened, /data:image\/jpeg;base64,anBlZw==/);
   assert.equal(opened.includes('reports/'), false);

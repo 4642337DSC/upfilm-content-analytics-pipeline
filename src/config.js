@@ -30,8 +30,8 @@ export function getConfig() {
     YOUTUBE_REFRESH_TOKEN: process.env.YOUTUBE_REFRESH_TOKEN || null,
     CLIENT_SLUG: process.env.CLIENT_SLUG || 'isogreen',
     CLIENT_NAME: process.env.CLIENT_NAME || 'ISOGREEN',
-    // Only used for the clients in src/private.js - unlocks their page.
-    PAGE_PASSWORD: process.env.PAGE_PASSWORD || null,
+    // Only used for the clients in src/private.js - the key in their page's link.
+    PAGE_KEY: process.env.PAGE_KEY || null,
     // Optional extra masthead button on the dashboard (relative or absolute URL), e.g. the client's review board.
     REVIEW_LINK_URL: process.env.REVIEW_LINK_URL || '',
     NOTION_FILTER_TIP: process.env.NOTION_FILTER_TIP !== 'false',

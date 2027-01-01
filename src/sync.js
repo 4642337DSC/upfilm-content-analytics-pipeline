@@ -198,7 +198,7 @@ export async function syncAllViews() {
   if (isPrivate) {
     try {
       if (!dashboardData) throw new Error('Dashboard build failed');
-      await writePrivatePage(DIST_DIR, OUT_DIR, cfg.PAGE_PASSWORD);
+      await writePrivatePage(DIST_DIR, OUT_DIR, cfg.PAGE_KEY);
     } catch (e) {
       console.log('Private page failed: ' + e);
       process.exitCode = 1;

@@ -1,29 +1,28 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { pbkdf2Sync, randomBytes, createCipheriv } from 'node:crypto';
+import { randomBytes, createCipheriv } from 'node:crypto';
 
-// Clients whose page needs a password. This repo, its run logs, its build
-// artifacts and the published output repo are all public, so for these the
-// built page only ever leaves the runner encrypted, the log says nothing
-// about the content, and the clients index leaves them out. The list lives
-// here rather than in the workflow so a missing variable can't make one public.
+// Clients whose page only opens with its private link, which carries the key
+// after the # (browsers never send that part to a server). This repo, its run
+// logs, its build artifacts and the published output repo are all public, so
+// for these the built page only ever leaves the runner encrypted, the log says
+// nothing about the content, and the clients index leaves them out. The list
+// lives here, not in the workflow, so a missing variable can't make one public.
 export var PRIVATE_CLIENTS = ['p1'];
 
 export function isPrivateClient(slug) {
   return PRIVATE_CLIENTS.indexOf(slug) !== -1;
 }
 
-var PBKDF2_ITERATIONS = 600000;
-
-// AES-256-GCM with a key derived from the password. The tag is appended to the
-// ciphertext because that is the layout the browser's WebCrypto expects.
-export function encryptText(text, password, iterations) {
-  if (!password) throw new Error('No page password set');
-  iterations = iterations || PBKDF2_ITERATIONS;
-  var salt = randomBytes(16), iv = randomBytes(12);
-  var cipher = createCipheriv('aes-256-gcm', pbkdf2Sync(password, salt, iterations, 32, 'sha256'), iv);
+// AES-256-GCM. The key is 32 random bytes in base64url. The tag is appended to
+// the ciphertext because that is the layout the browser's WebCrypto expects.
+export function encryptText(text, key) {
+  var raw = Buffer.from(key || '', 'base64url');
+  if (raw.length !== 32) throw new Error('No valid page key');
+  var iv = randomBytes(12);
+  var cipher = createCipheriv('aes-256-gcm', raw, iv);
   var data = Buffer.concat([cipher.update(text, 'utf8'), cipher.final(), cipher.getAuthTag()]);
-  return { iterations: iterations, salt: salt.toString('base64'), iv: iv.toString('base64'), data: data.toString('base64') };
+  return { iv: iv.toString('base64'), data: data.toString('base64') };
 }
 
 // One self-contained document: thumbnails become data URIs (as separate files
@@ -39,9 +38,9 @@ export async function selfContained(html, buildDir) {
 
 // Reads the plain dashboard from buildDir (a temporary folder outside dist/)
 // and writes nothing but the locked page to outDir.
-export async function writePrivatePage(buildDir, outDir, password, iterations) {
+export async function writePrivatePage(buildDir, outDir, key) {
   var html = await selfContained(await fs.readFile(path.join(buildDir, 'index.html'), 'utf8'), buildDir);
-  var locked = encryptText(html, password, iterations);
+  var locked = encryptText(html, key);
   var template = await fs.readFile(new URL('../templates/PrivatePage.html', import.meta.url), 'utf8');
   await fs.mkdir(outDir, { recursive: true });
   await fs.writeFile(path.join(outDir, 'index.html'), template.replace('/*__LOCKED__*/null', JSON.stringify(locked)), 'utf8');
@@ -65,7 +64,7 @@ export function publicLogLine(value) {
   }
   var failed = /^(?:Error: )?([A-Z][A-Za-z ()-]{0,60}? failed)\b/.exec(line);
   var reason = /Could not find database/.test(line) ? 'a Notion database is not shared with the connection'
-    : /No page password set/.test(line) ? 'no page password set'
+    : /No valid page key/.test(line) ? 'no valid page key'
     : /is not a property that exists/.test(line) ? 'a Notion column is missing'
     : (/"code":(\d+)/.exec(line) || [])[1];
   if (!failed && !reason) return null;
