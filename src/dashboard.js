@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { queryNotionDatabase, richTextToString, extractCod, buildShortsFilter, readDatedRow, isBetterDatedRow, postDateOf } from './notion.js';
 import { isoDate } from './util.js';
+import { isPrivateClient } from './private.js';
 
 // "YouTube"/"Facebook"/"Instagram"/"TikTok" (as stored in the Channel Stats
 // and Monthly Views databases) -> the short keys the dashboard template uses.
@@ -416,7 +417,7 @@ export function renderClientLinks(slugs) {
 // change, not a template edit.
 export async function buildClientsIndex(clientsDir) {
   var entries = await fs.readdir(clientsDir, { withFileTypes: true }).catch(function () { return []; });
-  var slugs = entries.filter(function (e) { return e.isDirectory(); }).map(function (e) { return e.name; });
+  var slugs = entries.filter(function (e) { return e.isDirectory() && !isPrivateClient(e.name); }).map(function (e) { return e.name; });
 
   var templatePath = new URL('../templates/ClientsIndex.html', import.meta.url);
   var html = await fs.readFile(templatePath, 'utf8');

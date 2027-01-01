@@ -1,4 +1,5 @@
 import { getConfig, requireConfig } from '../src/config.js';
+import { quietLogIfPrivate } from '../src/private.js';
 import { fetchNotionRows, writeDailyViews } from '../src/notion.js';
 import { fetchYouTubeDailyViews } from '../src/youtubeAnalytics.js';
 import { fetchFacebookDailyViews } from '../src/facebook.js';
@@ -12,6 +13,7 @@ import { fetchInstagramDailyViews } from '../src/instagram.js';
 // ~2.5 year history means several hundred sequential calls - expect this
 // to take a few minutes. Safe to re-run - every write is an upsert.
 var cfg = getConfig();
+quietLogIfPrivate(cfg);
 requireConfig(cfg);
 if (!cfg.DAILY_VIEWS_DATABASE_ID) {
   throw new Error('Set DAILY_VIEWS_DATABASE_ID first - run the create-daily-views-db backfill script, or create it manually (see .env.example).');

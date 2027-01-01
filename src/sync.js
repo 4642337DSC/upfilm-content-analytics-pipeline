@@ -1,3 +1,5 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getConfig, requireConfig } from './config.js';
@@ -13,6 +15,7 @@ import { syncThumbnails } from './thumbnails.js';
 import { buildDashboard } from './dashboard.js';
 import { buildReportsApp } from './reports.js';
 import { writeSyncSummary } from './summary.js';
+import { isPrivateClient, quietLogIfPrivate, writePrivatePage } from './private.js';
 
 var __dirname = path.dirname(fileURLToPath(import.meta.url));
 var CLIENTS_DIR = path.join(__dirname, '..', 'dist', 'clients');
@@ -32,8 +35,13 @@ function oldestPostDate(rows) {
 
 export async function syncAllViews() {
   var cfg = getConfig();
+  quietLogIfPrivate(cfg);
   requireConfig(cfg);
-  var DIST_DIR = path.join(CLIENTS_DIR, cfg.CLIENT_SLUG);
+  var isPrivate = isPrivateClient(cfg.CLIENT_SLUG);
+  var OUT_DIR = path.join(CLIENTS_DIR, cfg.CLIENT_SLUG);
+  // Everything under dist/ gets uploaded and published, so a private client's
+  // plain page is built outside it.
+  var DIST_DIR = isPrivate ? await fs.mkdtemp(path.join(os.tmpdir(), 'private-')) : OUT_DIR;
   var fbEnabled = !!(cfg.FB_PAGE_ID && cfg.FB_PAGE_ACCESS_TOKEN);
   var tiktokEnabled = !!(cfg.ZERNIO_API_KEY && cfg.ZERNIO_TIKTOK_ACCOUNT_ID);
   var ytEnabled = !!(cfg.YOUTUBE_OAUTH_CLIENT_ID && cfg.YOUTUBE_OAUTH_CLIENT_SECRET && cfg.YOUTUBE_REFRESH_TOKEN);
@@ -187,13 +195,23 @@ export async function syncAllViews() {
   // a month is selected, so rebuilding it here (like the dashboard itself)
   // never overwrites anything a user is mid-edit on, since nothing is
   // pre-rendered or persisted per month.
-  if (dashboardData) {
+  if (isPrivate) {
+    try {
+      if (!dashboardData) throw new Error('Dashboard build failed');
+      await writePrivatePage(DIST_DIR, OUT_DIR, cfg.PAGE_PASSWORD);
+    } catch (e) {
+      console.log('Private page failed: ' + e);
+      process.exitCode = 1;
+    } finally {
+      await fs.rm(DIST_DIR, { recursive: true, force: true });
+    }
+  } else if (dashboardData) {
     try {
       await buildReportsApp(cfg, dashboardData, DIST_DIR);
     } catch (e) { console.log('Reports app build failed: ' + e); }
   }
 
-  await writeSyncSummary({ yt: yt, fb: fb, ig: ig, tt: tt });
+  await writeSyncSummary({ yt: yt, fb: fb, ig: ig, tt: tt }, { countsOnly: isPrivate });
 }
 
 // This file is only ever invoked directly (npm run sync / GitHub Actions),

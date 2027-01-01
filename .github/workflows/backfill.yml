@@ -12,6 +12,7 @@ on:
           - miradex
           - panoramaferestre
           - darcomenergy
+          - p1
       script:
         description: Which backfill to run
         required: true
@@ -37,6 +38,11 @@ jobs:
   backfill:
     runs-on: ubuntu-latest
     steps:
+      # The other scripts print titles or publish thumbnails (see src/private.js).
+      - name: Private clients can only run the daily-views backfill
+        if: ${{ github.event.inputs.client == 'p1' && github.event.inputs.script != 'daily-views' }}
+        run: exit 1
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
@@ -48,9 +54,9 @@ jobs:
       - name: Run backfill
         env:
           CLIENT_SLUG: ${{ github.event.inputs.client }}
-          CLIENT_NAME: ${{ github.event.inputs.client == 'isogreen' && 'ISOGREEN' || github.event.inputs.client == 'panoramaferestre' && 'Panorama Ferestre' || github.event.inputs.client == 'darcomenergy' && 'Darcom Energy' || 'MIRADEX' }}
+          CLIENT_NAME: ${{ github.event.inputs.client == 'p1' && (secrets.P1_CLIENT_NAME || 'P1') || github.event.inputs.client == 'isogreen' && 'ISOGREEN' || github.event.inputs.client == 'panoramaferestre' && 'Panorama Ferestre' || github.event.inputs.client == 'darcomenergy' && 'Darcom Energy' || 'MIRADEX' }}
           NOTION_FILTER_TIP: ${{ github.event.inputs.client != 'miradex' && 'true' || 'false' }}
-          TIP_PROPERTY_TYPE: ${{ (github.event.inputs.client == 'panoramaferestre' || github.event.inputs.client == 'darcomenergy') && 'select' || '' }}
+          TIP_PROPERTY_TYPE: ${{ (github.event.inputs.client == 'p1' || github.event.inputs.client == 'panoramaferestre' || github.event.inputs.client == 'darcomenergy') && 'select' || '' }}
           YT_FIELD_NAME: ${{ github.event.inputs.client == 'miradex' && 'V7Z - Yt Shorts' || 'YouTube' }}
           FB_FIELD_NAME: ${{ github.event.inputs.client == 'miradex' && 'V7Z - Fb' || 'Facebook' }}
           IG_FIELD_NAME: ${{ github.event.inputs.client == 'miradex' && 'V7Z - Insta' || 'Instagram' }}
