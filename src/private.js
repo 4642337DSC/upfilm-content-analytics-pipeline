@@ -51,6 +51,7 @@ var HARMLESS = [
   /^Writing \d+ (YouTube|Facebook|Instagram) day\(s\)/,
   /^Daily Views backfill complete/,
   /^TikTok account (not )?found/,
+  /^Facebook key: (not valid|expires \d{4}-\d\d-\d\d|never expires|expiry unknown), type \w+/,
   /^TikTok: \d+ posts listed from Zernio/,
   /^\nWould newly link \d+ row\(s\)/,
   /^YouTube OAuth not configured/,

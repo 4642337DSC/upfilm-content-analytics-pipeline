@@ -19,6 +19,12 @@ var accounts = await fetchJson('https://zernio.com/api/v1/accounts', { headers: 
 var known = ((accounts && accounts.accounts) || []).some(function (a) { return a._id === cfg.ZERNIO_TIKTOK_ACCOUNT_ID; });
 console.log('TikTok account ' + (known ? 'found' : 'not found') + ' with this Zernio key');
 
+if (cfg.FB_PAGE_ACCESS_TOKEN) {
+  var key = encodeURIComponent(cfg.FB_PAGE_ACCESS_TOKEN);
+  var info = ((await fetchJson('https://graph.facebook.com/debug_token?input_token=' + key + '&access_token=' + key)) || {}).data || {};
+  console.log('Facebook key: ' + (!info.is_valid ? 'not valid' : info.expires_at ? 'expires ' + new Date(info.expires_at * 1000).toISOString().slice(0, 10) : info.expires_at === 0 ? 'never expires' : 'expiry unknown') + ', type ' + info.type);
+}
+
 var rows = await fetchNotionRows(cfg);
 var report = await syncTikTok(cfg, rows);
 var linkedIds = {};
