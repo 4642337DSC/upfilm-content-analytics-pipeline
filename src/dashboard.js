@@ -2,7 +2,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { queryNotionDatabase, richTextToString, extractCod, buildShortsFilter, readDatedRow, isBetterDatedRow, postDateOf } from './notion.js';
 import { isoDate } from './util.js';
+import { escapeHtml, toScriptJson, displayName, rubikFontFaces, upfilmLogo, clientLogoHtml } from './brand.js';
+import { buildClientCard } from './clientsIndex.js';
 import { isPrivateClient } from './private.js';
+import { extractYouTubeId } from './youtube.js';
 
 // "YouTube"/"Facebook"/"Instagram"/"TikTok" (as stored in the Channel Stats
 // and Monthly Views databases) -> the short keys the dashboard template uses.
@@ -345,9 +348,45 @@ export function fetchDashboardFollowerSnapshots(cfg) {
   return fetchDatedSeries(cfg, cfg.FOLLOWER_SNAPSHOTS_DATABASE_ID, 'Follower Snapshots', 'Date', 'Followers', ['yt', 'fb', 'ig', 'tt'], 10);
 }
 
-// Builds the dashboard from templates/DashboardTemplate.html (a
-// self-contained page - CSS + markup + client-side JS - with a handful of
-// token placeholders) and writes the merged result straight to
+// Rows without a saved thumbnail use the one YouTube keeps for every public
+// video. Loaded by the visitor's browser, so this is not for private pages.
+function withYouTubeThumbs(rows, thumbIndex, linkIndex) {
+  return rows.map(function (row) {
+    var id = !row[thumbIndex] && row[linkIndex] ? extractYouTubeId(row[linkIndex]) : null;
+    if (!id) return row;
+    var copy = row.slice();
+    copy[thumbIndex] = 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg';
+    return copy;
+  });
+}
+
+// Fills templates/DashboardTemplate.html (a self-contained page - CSS +
+// markup + client-side JS) with one client's data, fonts and logo.
+export async function renderDashboard(cfg, data, today) {
+  var html = await fs.readFile(new URL('../templates/DashboardTemplate.html', import.meta.url), 'utf8');
+  var isPrivate = isPrivateClient(cfg.CLIENT_SLUG);
+  var parts = {
+    '/*__FONT_FACES__*/': await rubikFontFaces(),
+    '__UPFILM_LOGO__': await upfilmLogo(),
+    '__CLIENT_LOGO__': await clientLogoHtml(cfg.CLIENT_SLUG, cfg.CLIENT_NAME),
+    '__CLIENT_NAME__': escapeHtml(displayName(cfg.CLIENT_NAME)),
+    '__LAST_SYNCED__': today,
+    // On a line of its own: private pages drop every "reports-link" line.
+    '__REVIEW_LINK__': cfg.REVIEW_LINK_URL
+      ? '<a class="reports-link" href="' + escapeHtml(cfg.REVIEW_LINK_URL) + '">Review board</a>\n'
+      : '',
+    '/*__RAW_DATA__*/': toScriptJson(isPrivate ? data.rows : withYouTubeThumbs(data.rows, 9, 10)),
+    '/*__VIDEO_DETAILS_DATA__*/': toScriptJson(data.videoDetails),
+    '/*__AUDIENCE_DATA__*/': toScriptJson(data.audience),
+    '/*__DAILY_VIEWS_DATA__*/': toScriptJson(data.daily),
+    '/*__FOLLOWER_SNAPSHOTS_DATA__*/': toScriptJson(data.followerSnapshots),
+    '/*__LONG_FORM_DATA__*/': toScriptJson(isPrivate ? data.longFormRows : withYouTubeThumbs(data.longFormRows, 10, 4))
+  };
+  // One pass, so nothing inside a title or transcript is taken for a token.
+  return html.replace(/\/\*__[A-Z_]+__\*\/|__[A-Z_]+__/g, function (token) { return token in parts ? parts[token] : token; });
+}
+
+// Fetches one client's data from Notion and writes the merged result straight to
 // dist/clients/isogreen/index.html as a plain static file. Unlike posting
 // through WordPress's content field, a static file never passes through
 // wpautop/kses, so the embedded <script> block and its JSON payload survive
@@ -380,50 +419,19 @@ export async function buildDashboard(cfg, thumbMap, outDir) {
   var longFormRows = [];
   try { longFormRows = await fetchLongFormRows(cfg, thumbMap); } catch (e) { console.log('Long Form dashboard fetch failed: ' + e); }
 
-  var templatePath = new URL('../templates/DashboardTemplate.html', import.meta.url);
-  var html = await fs.readFile(templatePath, 'utf8');
-  html = html
-    .replace('/*__RAW_DATA__*/', JSON.stringify(rows))
-    .replace('/*__VIDEO_DETAILS_DATA__*/', JSON.stringify(videoDetails))
-    .replace('/*__AUDIENCE_DATA__*/', JSON.stringify(audience))
-    .replace('/*__MONTHLY_VIEWS_DATA__*/', JSON.stringify(monthly))
-    .replace('/*__DAILY_VIEWS_DATA__*/', JSON.stringify(daily))
-    .replace('/*__FOLLOWER_SNAPSHOTS_DATA__*/', JSON.stringify(followerSnapshots))
-    .replace('/*__LONG_FORM_DATA__*/', JSON.stringify(longFormRows))
-    .replace('__LAST_SYNCED__', isoDate(new Date()))
-    .split('__CLIENT_NAME__').join(cfg.CLIENT_NAME)
-    .replace('__REVIEW_LINK__', cfg.REVIEW_LINK_URL
-      ? '      <a class="reports-link" href="' + String(cfg.REVIEW_LINK_URL).replace(/"/g, '&quot;') + '">Review board →</a>\n'
-      : '');
+  var today = isoDate(new Date());
+  var html = await renderDashboard(cfg, {
+    rows: rows, videoDetails: videoDetails, audience: audience, daily: daily,
+    followerSnapshots: followerSnapshots, longFormRows: longFormRows
+  }, today);
 
   await fs.mkdir(outDir, { recursive: true });
   await fs.writeFile(path.join(outDir, 'index.html'), html, 'utf8');
+  // Read by buildClientsIndex once every client's build is in one place.
+  await fs.writeFile(path.join(outDir, 'card.json'), JSON.stringify(buildClientCard(cfg.CLIENT_NAME, { rows: rows, audience: audience, daily: daily }, today)), 'utf8');
   console.log('Dashboard written to ' + path.join(outDir, 'index.html'));
 
   // Returned so callers (src/reports.js, via sync.js) can reuse this same
   // fetched data instead of re-querying Notion for the same rows/stats.
   return { rows: rows, videoDetails: videoDetails, audience: audience, monthly: monthly, daily: daily, followerSnapshots: followerSnapshots, longFormRows: longFormRows };
-}
-
-export function renderClientLinks(slugs) {
-  return slugs.slice().sort().map(function (slug) {
-    return '      <li><a href="/clients/' + slug + '/">' + slug.toUpperCase() + '</a></li>';
-  }).join('\n');
-}
-
-// Static picker page at /clients/ - regenerated from whichever client
-// subdirectories are actually present under clientsDir at publish time (see
-// scripts/build-clients-index.js), so adding a client is a schema/secrets
-// change, not a template edit.
-export async function buildClientsIndex(clientsDir) {
-  var entries = await fs.readdir(clientsDir, { withFileTypes: true }).catch(function () { return []; });
-  var slugs = entries.filter(function (e) { return e.isDirectory() && !isPrivateClient(e.name); }).map(function (e) { return e.name; });
-
-  var templatePath = new URL('../templates/ClientsIndex.html', import.meta.url);
-  var html = await fs.readFile(templatePath, 'utf8');
-  html = html.replace('<!--__CLIENT_LINKS__-->', renderClientLinks(slugs));
-
-  await fs.mkdir(clientsDir, { recursive: true });
-  await fs.writeFile(path.join(clientsDir, 'index.html'), html, 'utf8');
-  console.log('Clients index written to ' + path.join(clientsDir, 'index.html') + ' (' + slugs.length + ' client(s): ' + slugs.slice().sort().join(', ') + ')');
 }

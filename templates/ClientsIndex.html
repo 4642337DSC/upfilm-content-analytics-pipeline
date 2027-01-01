@@ -3,71 +3,115 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
 <title>Client dashboards</title>
-<meta name="description" content="Client performance dashboards." />
+<meta name="description" content="Client performance dashboards.">
 <style>
-  :root {
-    color-scheme: light;
-    --bg: #f9f9f7;
-    --surface: #fcfcfb;
-    --ink: #0b0b0b;
-    --muted: #898781;
-    --border: rgba(11,11,11,0.10);
-    --accent: #5b3fae;
-    --font-body: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      color-scheme: dark;
-      --bg: #0d0d0d;
-      --surface: #1a1a19;
-      --ink: #ffffff;
-      --muted: #8f8d86;
-      --border: rgba(255,255,255,0.10);
-      --accent: #8f7fe0;
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    min-height: 100vh;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--bg);
-    color: var(--ink);
-    font-family: var(--font-body);
-  }
-  .wrap { width: 100%; max-width: 480px; padding: 32px; }
-  h1 {
-    font-size: 15px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--muted);
-    margin: 0 0 20px;
-  }
-  ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-  a {
-    display: block;
-    padding: 16px 18px;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: var(--surface);
-    color: var(--ink);
-    text-decoration: none;
-    font-size: 17px;
-    font-weight: 600;
-    transition: border-color 0.15s ease;
-  }
-  a:hover { border-color: var(--accent); }
+/*__FONT_FACES__*/
+:root { color-scheme: dark; scrollbar-width: thin; scrollbar-color: #3a3a43 #000; --line: #26262c; --dim: #a7a9b8; --display: "Trebuchet MS", Rubik, sans-serif; --z: 1; --w: 3840px; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #000; color: #fff; font: 400 16px/1.45 Rubik, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+h1, p { margin: 0; }
+a { color: #fff; text-decoration: none; }
+:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.dim { color: var(--dim); }
+.page { max-width: 1280px; margin: 0 auto; padding: 0 clamp(20px, 4vw, 40px); }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 20px 0; }
+.home { flex: 1 1 46px; display: flex; align-items: center; min-height: 44px; }
+.home img { width: 46px; height: 46px; }
+nav { display: flex; flex-wrap: wrap; gap: 0 30px; font-family: var(--display); font-weight: 500; text-transform: uppercase; }
+nav a { display: flex; align-items: center; min-height: 44px; color: var(--dim); }
+nav a:hover, nav a[aria-current] { color: #fff; }
+.synced { flex: 1 1 0; text-align: right; color: var(--dim); }
+.title { padding: 52px 0 60px; text-align: center; }
+.title h1 { font: 700 clamp(38px, 3.6vw, 50px)/1.1 var(--display); }
+.title p { margin-top: 12px; font-size: 18px; color: var(--dim); }
+.card { display: grid; grid-template-columns: minmax(0, 1.45fr) 190px 220px 300px; align-items: center; gap: 24px 40px; padding: 30px 0; border-top: 1px solid var(--line); }
+.who { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.brand { display: flex; align-items: center; gap: 14px; height: 50px; }
+.logo { display: block; height: 48px; width: auto; max-width: 100%; object-fit: contain; object-position: left center; }
+.logo[src^="data:image/svg"] { height: 42px; }
+.logo-name { font: 700 38px/1.1 var(--display); }
+.warn { display: flex; align-items: flex-start; gap: 9px; color: #ffbe5c; }
+.warn svg { flex: none; width: 18px; height: 18px; margin-top: 3px; fill: none; stroke: #ffbe5c; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.total { display: flex; flex-direction: column; gap: 2px; }
+.total b { font: 700 30px/1.15 var(--display); letter-spacing: -.01em; }
+.months { display: flex; flex-direction: column; gap: 8px; }
+.bars { display: flex; align-items: flex-end; gap: 4px; height: 72px; }
+.bars i { flex: 1 1 0; border-radius: 3px 3px 0 0; background: #5d5f6e; }
+.bars .best { background: #fff; }
+.ends { display: flex; justify-content: space-between; font-size: 14px; line-height: 20px; }
+.thumbs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.thumbs img { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 16px; background: #1f1f26; transition: transform .25s; }
+.card:hover .thumbs img { transform: translateY(-4px); }
+.empty { grid-column: 2 / -1; color: var(--dim); }
+footer { padding: 28px 0 48px; border-top: 1px solid var(--line); color: var(--dim); font-size: 15px; }
+@media (max-width: 1020px) {
+  .card { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .who, .empty { grid-column: 1 / -1; }
+  .thumbs { grid-column: 1 / -1; max-width: 420px; }
+}
+@media (max-width: 640px) {
+  header { row-gap: 4px; }
+  nav { order: 3; width: 100%; flex-wrap: nowrap; justify-content: space-between; column-gap: 8px; font-size: clamp(12px, 3.4vw, 14px); white-space: nowrap; }
+  .title { padding: 40px 0 44px; }
+  .card { gap: 20px; }
+  .total b { font-size: 27px; }
+}
+/* 32:9 screens: the clients side by side on one screen, see the script below */
+.wide body { height: 100vh; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.wide .page { flex: none; max-width: none; zoom: var(--z); width: var(--w); height: 1080px; margin: 0; padding: 0 48px; }
+.wide header { height: 104px; padding: 0; }
+.wide .home img { width: 54px; height: 54px; }
+.wide .title { padding: 0 0 32px; }
+.wide .title p { margin-top: 8px; }
+.wide main { display: flex; justify-content: center; gap: 64px; }
+.wide .card { flex: 1 1 0; min-width: 0; max-width: 910px; grid-template-columns: 380px minmax(0, 1fr); grid-template-rows: 126px auto auto; align-items: end; align-content: start; gap: 24px 40px; padding: 0; border: 0; }
+.wide .who { grid-column: 1 / -1; align-self: start; font-size: 17px; }
+.wide .brand { height: 60px; gap: 16px; }
+.wide .logo { height: 56px; }
+.wide .logo[src^="data:image/svg"] { height: 50px; }
+.wide .logo-name { font-size: 46px; }
+.wide .total b { font-size: 76px; line-height: 1.05; letter-spacing: -.03em; }
+.wide .bars { height: 108px; gap: 6px; }
+.wide .thumbs { grid-column: 1 / -1; gap: 16px; }
+.wide .thumbs img { border-radius: 25px; }
+.wide .empty { grid-column: 1 / -1; grid-row: 2 / 4; align-self: stretch; min-height: 620px; display: flex; align-items: center; justify-content: center; padding: 40px 25%; border-radius: 25px; background: #101014; text-align: center; font-size: 18px; text-wrap: balance; }
+.wide footer { display: none; }
+@media (prefers-reduced-motion: reduce) { .thumbs img { transition: none; } }
 </style>
 </head>
 <body>
-  <div class="wrap">
-    <h1>Client dashboards</h1>
-    <ul>
-<!--__CLIENT_LINKS__-->
-    </ul>
-  </div>
+<div class="page">
+<header>
+<a class="home" href="https://upfilm.ro/" aria-label="Upfilm website"><img src="__UPFILM_LOGO__" alt="Upfilm"></a>
+<nav aria-label="Upfilm">
+<a href="https://upfilm.ro/#shortform">Short Form</a>
+<a href="https://upfilm.ro/#longform">Long Form</a>
+<a href="/clients/" aria-current="page">Content Analytics</a>
+</nav>
+<span class="synced">Synced __LAST_SYNCED__</span>
+</header>
+<div class="title"><h1>Client dashboards</h1><p>__SUMMARY__</p></div>
+<main>
+<!--__CLIENT_CARDS__-->
+</main>
+<footer>Each bar chart has its own scale, so compare the totals, not the bar heights. TikTok doesn’t share daily views, so it isn’t counted.</footer>
+</div>
+<script>
+// A 32:9 screen gets everything on one screen, drawn 1080 high and scaled to
+// the window, as long as the clients fit next to each other.
+(function () {
+  var root = document.documentElement, fits = document.querySelectorAll('.card').length <= 5;
+  function fit() {
+    var w = window.innerWidth, h = window.innerHeight, zoom = Math.min(h / 1080, w / 3564);
+    root.classList.toggle('wide', fits && w / h >= 3.3 && w >= 2400);
+    root.style.setProperty('--z', zoom.toFixed(4));
+    root.style.setProperty('--w', Math.floor(Math.min(w / zoom, 3960)) + 'px');
+  }
+  fit();
+  window.addEventListener('resize', fit);
+})();
+</script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDashboardRow, renderClientLinks, buildVideoDetail, claudeScoresOrNull, buildLongFormRow, buildDashboardShortsFilter, buildDashboardLongFilter, fetchDashboardMonthlyViews, fetchLongFormRows } from './dashboard.js';
+import { buildDashboardRow, renderDashboard, buildVideoDetail, claudeScoresOrNull, buildLongFormRow, buildDashboardShortsFilter, buildDashboardLongFilter, fetchDashboardMonthlyViews, fetchLongFormRows } from './dashboard.js';
 
 function page(props) {
   return { properties: props };
@@ -149,14 +149,40 @@ test('buildLongFormRow returns null for missing numeric metrics and thumb rather
   assert.deepEqual(row, ['Unposted draft', '26-07', null, '2026-08-05', null, null, null, null, null, null, null]);
 });
 
-test('renderClientLinks renders one link per slug, sorted, label uppercased', () => {
-  var html = renderClientLinks(['miradex', 'isogreen']);
+var NO_DATA = { rows: [], videoDetails: {}, audience: {}, daily: { yt: {}, fb: {}, ig: {} }, followerSnapshots: {}, longFormRows: [] };
+function embedded(html, name) { return JSON.parse(new RegExp('var ' + name + ' = (.*?);\\n').exec(html)[1]); }
 
-  assert.equal(
-    html,
-    '      <li><a href="/clients/isogreen/">ISOGREEN</a></li>\n' +
-    '      <li><a href="/clients/miradex/">MIRADEX</a></li>'
-  );
+test('renderDashboard fills every token and keeps odd titles and transcripts intact', async () => {
+  var row = ['A $& title', 'S1', 1, null, null, null, '2026-12-01', null, '</script><b>__CLIENT_NAME__</b>', 'thumbs/S1.jpg', null, null, null, null];
+  var html = await renderDashboard({ CLIENT_SLUG: 'new-client', CLIENT_NAME: 'NEW <CLIENT>' }, Object.assign({}, NO_DATA, { rows: [row] }), '2027-01-01');
+
+  assert.deepEqual(embedded(html, 'RAW'), [row]);
+  assert.equal(html.split('</script>').length, 2, 'the page has exactly one closing script tag');
+  assert.equal(html.replace(/var RAW = .*/, '').match(/__[A-Z_]+__/g), null);
+  assert.match(html, /<title>NEW &lt;CLIENT&gt; dashboard<\/title>/);
+  assert.match(html, /LAST_SYNCED = "2027-01-01"/);
+});
+
+test('renderDashboard links the review board only for clients that have one, on a line of its own', async () => {
+  var cfg = { CLIENT_SLUG: 'darcomenergy', CLIENT_NAME: 'Darcom Energy' };
+  assert.doesNotMatch(await renderDashboard(cfg, NO_DATA, '2027-01-01'), /Review board/);
+  assert.match(await renderDashboard(Object.assign({ REVIEW_LINK_URL: 'review/' }, cfg), NO_DATA, '2027-01-01'), /^ *<a class="reports-link" href="review\/">Review board<\/a>$/m);
+});
+
+test('renderDashboard borrows YouTube thumbnails for videos without one, but never on a private page', async () => {
+  var link = 'https://youtube.com/shorts/abcdefghijk';
+  var rows = [
+    ['None', 'S1', 1, null, null, null, '2026-12-01', null, '', null, link, null, null, null],
+    ['Own', 'S2', 1, null, null, null, '2026-12-01', null, '', 'thumbs/S2.jpg', link, null, null, null]
+  ];
+  var data = Object.assign({}, NO_DATA, { rows: rows, longFormRows: [['Long', '', 1, '2026-12-01', 'https://www.youtube.com/watch?v=abcdefghijk', 90, 0, 0, null, null, null]] });
+  var borrowed = 'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg';
+
+  var open = await renderDashboard({ CLIENT_SLUG: 'miradex', CLIENT_NAME: 'MIRADEX' }, data, '2027-01-01');
+  assert.deepEqual(embedded(open, 'RAW').map((r) => r[9]), [borrowed, 'thumbs/S2.jpg']);
+  assert.equal(embedded(open, 'LONG_FORM')[0][10], borrowed);
+
+  assert.doesNotMatch(await renderDashboard({ CLIENT_SLUG: 'p1', CLIENT_NAME: 'P1' }, data, '2027-01-01'), /ytimg/);
 });
 
 test('buildDashboardShortsFilter falls back to the plain Shorts filter when not splitting by Tip', () => {

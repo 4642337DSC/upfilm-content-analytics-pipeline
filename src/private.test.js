@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { webcrypto } from 'node:crypto';
 import { encryptText, publicLogLine, writePrivatePage } from './private.js';
-import { buildClientsIndex } from './dashboard.js';
+import { buildClientsIndex } from './clientsIndex.js';
 
 var KEY = Buffer.alloc(32, 7).toString('base64url');
 

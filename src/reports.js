@@ -1,18 +1,15 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-async function loadFontFace() {
-  var templatePath = new URL('../templates/DashboardTemplate.html', import.meta.url);
-  var dashboardHtml = await fs.readFile(templatePath, 'utf8');
-  var match = dashboardHtml.match(/@font-face\s*\{[\s\S]*?\}/);
-  return match ? match[0] : '';
+function loadFontFace() {
+  return fs.readFile(new URL('../templates/fonts/acre.css', import.meta.url), 'utf8');
 }
 
 // Copies the shared brand assets (assets/report/*) into
 // dist/clients/<client>/reports/assets/ - a plain file copy, not embedded
 // as base64, since these are static images shared by the one report page
 // rather than something that needs to travel inside a portable HTML file
-// (unlike the font, which is spliced in from DashboardTemplate.html).
+// (unlike the font, which is spliced in from templates/fonts/acre.css).
 // Upfilm's own logo is shared by every client; the left badge is each
 // client's own logo, expected at assets/report/<slug>-logo.(svg|png) - not
 // every client has supplied one yet, so this returns the HTML for that

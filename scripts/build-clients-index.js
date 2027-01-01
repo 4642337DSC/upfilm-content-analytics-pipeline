@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildClientsIndex } from '../src/dashboard.js';
+import { buildClientsIndex } from '../src/clientsIndex.js';
 
 // Run once after every client's matrix job has synced (see the "publish" job
 // in .github/workflows/sync.yml) - scans dist/clients/ for whichever client
