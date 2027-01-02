@@ -62,6 +62,14 @@ function retentionOrNull(prop) {
   try { return JSON.parse(raw); } catch (e) { return null; }
 }
 
+// TikTok's curve holds the share still watching at each second. Facebook's does
+// too, but stays near 100% for its first 3 seconds on almost every video, so its
+// second 3 says nothing and is left out.
+function percentAtSecond(prop, second) {
+  var curve = retentionOrNull(prop);
+  return curve && typeof curve[second] === 'number' ? Math.round(curve[second] * 1000) / 10 : null;
+}
+
 export function buildVideoDetail(page) {
   var props = page.properties;
   return {
@@ -69,6 +77,7 @@ export function buildVideoDetail(page) {
     hook: richTextToString(props['Written Hook']) || null,
     yt: {
       likes: numOrNull(props['YT Likes']), comments: numOrNull(props['YT Comments']),
+      shares: numOrNull(props['YT Shares']), saves: numOrNull(props['YT Saves']),
       hookRate: numOrNull(props['YT Hook Rate']), retentionAt3s: numOrNull(props['YT Retention @3s']),
       avgWatchPct: numOrNull(props['YT Avg Watch %']),
       avgWatchTimeS: numOrNull(props['YT Avg Watch Time (s)']),
@@ -76,7 +85,8 @@ export function buildVideoDetail(page) {
       retention: retentionOrNull(props['YT Retention Graph'])
     },
     fb: {
-      likes: numOrNull(props['FB Likes']), hookRate: numOrNull(props['FB Hook Rate']),
+      likes: numOrNull(props['FB Likes']), comments: numOrNull(props['FB Comments']), shares: numOrNull(props['FB Shares']),
+      hookRate: numOrNull(props['FB Hook Rate']),
       avgWatchPct: numOrNull(props['FB Avg Watch %']), avgWatchTimeS: numOrNull(props['FB Avg Watch Time (s)']),
       retention: retentionOrNull(props['FB Retention Graph'])
     },
@@ -89,6 +99,7 @@ export function buildVideoDetail(page) {
     tt: {
       likes: numOrNull(props['TT Likes']), comments: numOrNull(props['TT Comments']),
       shares: numOrNull(props['TT Shares']), saves: numOrNull(props['TT Saves']),
+      retentionAt3s: percentAtSecond(props['TT Retention Graph'], 3),
       hookRate: numOrNull(props['TT Hook Rate']), avgWatchPct: numOrNull(props['TT Avg Watch %']),
       avgWatchTimeS: numOrNull(props['TT Avg Watch Time (s)']),
       retention: retentionOrNull(props['TT Retention Graph'])

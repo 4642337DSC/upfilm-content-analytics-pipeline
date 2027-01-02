@@ -274,3 +274,16 @@ test('buildUpdatePayloads writes TikTok watch data only into columns the databas
   // Nothing reported this time: what was saved before stays.
   assert.deepEqual(payload(all, { hookRate: null, avgWatchPct: null, avgWatchTimeS: null, retention: null }), { TikTok: { number: 9 } });
 });
+
+test('buildUpdatePayloads writes the newer engagement numbers only into columns the database has', () => {
+  var cfg = { YT_FIELD_NAME: 'YouTube', FB_FIELD_NAME: 'Facebook' };
+  function write(names) {
+    var row = { pageId: 'page-1', propertyNames: names };
+    return buildUpdatePayloads(cfg, [row], { results: [{ row: row, views: 5, shares: 3, saves: 0 }] }, { results: [{ row: row, views: 7, comments: 2, shares: 1 }] }, null, null)['page-1'];
+  }
+  assert.deepEqual(write(['YT Shares', 'YT Saves', 'FB Comments', 'FB Shares']), {
+    'YouTube': { number: 5 }, 'YT Shares': { number: 3 }, 'YT Saves': { number: 0 },
+    'Facebook': { number: 7 }, 'FB Comments': { number: 2 }, 'FB Shares': { number: 1 }
+  });
+  assert.deepEqual(write(['Name']), { 'YouTube': { number: 5 }, 'Facebook': { number: 7 } });
+});

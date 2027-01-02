@@ -1470,7 +1470,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
     { key: "avgWatchPct", label: "Watched", unit: "percent" },
     { key: "avgWatchTimeS", label: "Watch time", unit: "seconds" }
   ];
-  // Only YouTube measures these two, so they appear in the pop-up alone.
+  // Not every platform has these, so they appear in the pop-up alone.
   var YOUTUBE_METRICS = [
     { key: "retentionAt3s", label: "Still there at 3s", unit: "percent" },
     { key: "retentionVsSimilar", label: "Against similar videos", unit: "percent", noCompare: true }
@@ -1634,7 +1634,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
       table([{ key: "m", label: "Metric", width: 28, className: "quiet", cell: function (m) { return m.label; } }].concat(on.map(function (p) {
         return { key: p.key, label: platformHead(p), width: 72 / on.length, cell: function (m) { return [metricText(metricValue(r, p.key, m), m.unit, 1), difference(r, p.key, m)]; } };
       })), metrics, null, null, null, "stats"),
-      h("p", { class: "note" }, "The small numbers compare with this channel’s median short.")
+      h("p", { class: "note" }, "The small numbers compare with this channel’s median short." + (metricValue(r, "yt", { key: "saves" }) !== null ? " YouTube’s saves are videos added to a playlist, Watch Later included." : ""))
     ];
   }
 

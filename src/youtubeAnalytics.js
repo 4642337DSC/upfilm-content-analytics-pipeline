@@ -194,7 +194,7 @@ export async function fetchYouTubeAvgWatchStats(accessToken, videoIds) {
     var batch = unique.slice(i, i + 50);
     var url = 'https://youtubeanalytics.googleapis.com/v2/reports?' + new URLSearchParams({
       ids: 'channel==MINE',
-      metrics: 'views,averageViewDuration,averageViewPercentage,engagedViews',
+      metrics: 'views,averageViewDuration,averageViewPercentage,engagedViews,shares,videosAddedToPlaylists',
       dimensions: 'video',
       filters: 'video==' + batch.join(','),
       startDate: '2020-01-01',
@@ -206,6 +206,9 @@ export async function fetchYouTubeAvgWatchStats(accessToken, videoIds) {
       var views = row[1], engagedViews = row[4];
       stats[row[0]] = {
         avgWatchTimeS: row[2], avgWatchPct: row[3],
+        // YouTube has no "saves"; adding a video to a playlist, Watch Later
+        // included, is its version of it.
+        shares: row[5], saves: row[6],
         hookRate: (typeof views === 'number' && views > 0 && typeof engagedViews === 'number')
           ? Math.round((engagedViews / views) * 1000) / 10 : null
       };

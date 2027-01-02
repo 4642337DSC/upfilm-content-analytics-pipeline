@@ -583,11 +583,17 @@ function setNum(props, key, value) {
 // post turns out to belong to another row (see settleSharedPosts).
 function platformFields(cfg) {
   return {
-    yt: { url: 'YouTube URL', text: 'YT Retention Graph', numbers: [cfg.YT_FIELD_NAME, 'Duration (s)', 'YT Likes', 'YT Comments', 'YT Hook Rate', cfg.RETENTION_WINDOW_FIELD_NAME, 'YT Avg Watch %', 'YT Avg Watch Time (s)', 'YT Retention vs Similar'] },
-    fb: { url: 'Facebook URL', text: 'FB Retention Graph', numbers: [cfg.FB_FIELD_NAME, 'FB Likes', 'FB Hook Rate', 'FB Avg Watch %', 'FB Avg Watch Time (s)'] },
+    yt: { url: 'YouTube URL', text: 'YT Retention Graph', numbers: [cfg.YT_FIELD_NAME, 'Duration (s)', 'YT Likes', 'YT Comments', 'YT Hook Rate', cfg.RETENTION_WINDOW_FIELD_NAME, 'YT Avg Watch %', 'YT Avg Watch Time (s)', 'YT Retention vs Similar', 'YT Shares', 'YT Saves'] },
+    fb: { url: 'Facebook URL', text: 'FB Retention Graph', numbers: [cfg.FB_FIELD_NAME, 'FB Likes', 'FB Hook Rate', 'FB Avg Watch %', 'FB Avg Watch Time (s)', 'FB Comments', 'FB Shares'] },
     ig: { url: 'Instagram URL', numbers: [cfg.IG_FIELD_NAME, 'IG Likes', 'IG Comments', 'IG Saves', 'IG Shares', 'IG Hook Rate', 'IG Avg Watch %', 'IG Avg Watch Time (s)'] },
     tt: { url: 'TikTok URL', text: 'TT Retention Graph', numbers: [cfg.TT_FIELD_NAME, 'TT Likes', 'TT Comments', 'TT Shares', 'TT Saves', 'TT Hook Rate', 'TT Avg Watch %', 'TT Avg Watch Time (s)'] }
   };
+}
+
+// For newer columns, which a client's database may not have yet. Naming one that
+// doesn't exist would make Notion reject the whole update, views included.
+function setNumIfColumn(props, row, key, value) {
+  if (row.propertyNames && row.propertyNames.indexOf(key) !== -1) setNum(props, key, value);
 }
 
 export function buildUpdatePayloads(cfg, rows, yt, fb, ig, tt) {
@@ -628,6 +634,8 @@ export function buildUpdatePayloads(cfg, rows, yt, fb, ig, tt) {
     setNum(props, 'Duration (s)', r.duration);
     setNum(props, 'YT Likes', r.likes);
     setNum(props, 'YT Comments', r.comments);
+    setNumIfColumn(props, r.row, 'YT Shares', r.shares);
+    setNumIfColumn(props, r.row, 'YT Saves', r.saves);
     setNum(props, 'YT Hook Rate', r.hookRate);
     // Field name is configurable (defaults to "YT Retention @3s") - Long
     // Form's sync pass points this at "YT Retention @30s" instead, since
@@ -649,6 +657,8 @@ export function buildUpdatePayloads(cfg, rows, yt, fb, ig, tt) {
       props[cfg.FB_FIELD_NAME] = { number: r.views };
       if (r.url) props['Facebook URL'] = { url: r.url };
       setNum(props, 'FB Likes', r.likes);
+      setNumIfColumn(props, r.row, 'FB Comments', r.comments);
+      setNumIfColumn(props, r.row, 'FB Shares', r.shares);
       setNum(props, 'FB Hook Rate', r.hookRate);
       setNum(props, 'FB Avg Watch %', r.avgWatchPct);
       setNum(props, 'FB Avg Watch Time (s)', r.avgWatchTimeS);

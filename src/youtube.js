@@ -195,7 +195,7 @@ export async function syncYouTube(cfg, rows) {
     var candidate = findById(videos, p.id);
     return {
       row: p.row, postId: p.id, views: stat.views, duration: stat.duration, likes: stat.likes, comments: stat.comments,
-      avgWatchTimeS: avgWatch.avgWatchTimeS, avgWatchPct: avgWatch.avgWatchPct,
+      avgWatchTimeS: avgWatch.avgWatchTimeS, avgWatchPct: avgWatch.avgWatchPct, shares: avgWatch.shares, saves: avgWatch.saves,
       hookRate: postDateReliable ? avgWatch.hookRate : null,
       retentionAtWindow: retentionData ? pickRetentionAtWindow(retentionData.retention, stat.duration, cfg.RETENTION_WINDOW_SECONDS) : null,
       retention: retentionData ? retentionData.retention : null,

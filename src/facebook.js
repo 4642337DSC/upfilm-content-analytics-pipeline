@@ -30,11 +30,11 @@ var FB_VIDEO_LIST_FIELDS = 'id,description,created_time,permalink_url,picture,le
 
 // Engagement/watch-time fields, fetched one call per matched video (not
 // per row in the bulk listing) - see FB_VIDEO_LIST_FIELDS' comment for why.
-// "comments" and "shares" were tried too and don't exist on the Reels object
-// at all (confirmed live - "Tried accessing nonexisting field" even
-// permission aside), unlike "likes" which does.
+// "comments" and "shares" don't exist on the Reels object itself (confirmed
+// live - "Tried accessing nonexisting field"), unlike "likes"; they come from
+// the post_video_social_actions insight instead.
 var FB_VIDEO_INSIGHTS_FIELDS = 'likes.summary(true),' +
-  'video_insights.metric(blue_reels_play_count,post_video_avg_time_watched,post_video_retention_graph)';
+  'video_insights.metric(blue_reels_play_count,post_video_avg_time_watched,post_video_retention_graph,post_video_social_actions)';
 
 function parseFacebookVideoListItem(item) {
   var length = typeof item.length === 'number' ? item.length : null;
@@ -46,7 +46,7 @@ function parseFacebookVideoListItem(item) {
 
 // `length` comes from the caller's already-fetched list item (or null when
 // a manual-URL id wasn't found in the light listing at all).
-function parseFacebookInsights(item, length) {
+export function parseFacebookInsights(item, length) {
   var insights = {};
   if (item.video_insights && item.video_insights.data) {
     item.video_insights.data.forEach(function (m) {
@@ -56,6 +56,9 @@ function parseFacebookInsights(item, length) {
   var views = insights.blue_reels_play_count !== undefined ? insights.blue_reels_play_count : null;
   var avgWatchMs = typeof insights.post_video_avg_time_watched === 'number' ? insights.post_video_avg_time_watched : null;
   var retention = insights.post_video_retention_graph || null;
+  // { SHARE: 2, COMMENT: 1 }, leaving out a kind nobody has done yet, so a
+  // missing key is a real zero as long as the insight itself is there.
+  var actions = insights.post_video_social_actions || null;
   // Hook rate: retention[6] IS already "fraction of the audience still
   // watching at second 6" - exactly "kept watching past the hook
   // window" (6s for Facebook, since its retention data plateaus
@@ -65,6 +68,7 @@ function parseFacebookInsights(item, length) {
   return {
     views: views,
     likes: (item.likes && item.likes.summary) ? item.likes.summary.total_count : null,
+    comments: actions ? actions.COMMENT || 0 : null, shares: actions ? actions.SHARE || 0 : null,
     avgWatchTimeS: avgWatchMs !== null ? Math.round(avgWatchMs) / 1000 : null,
     avgWatchPct: avgWatchPct, hookRate: hookRate, retention: retention
   };
@@ -144,7 +148,7 @@ export async function syncFacebook(cfg, rows) {
     if (!insights || insights.views === null || insights.views === undefined) return;
     results.push({
       row: row, postId: candidate.id, views: insights.views, isNewMatch: true, method: method, score: score, url: candidate.permalink,
-      likes: insights.likes, hookRate: insights.hookRate, avgWatchPct: insights.avgWatchPct,
+      likes: insights.likes, comments: insights.comments, shares: insights.shares, hookRate: insights.hookRate, avgWatchPct: insights.avgWatchPct,
       avgWatchTimeS: insights.avgWatchTimeS, retention: insights.retention
     });
   });

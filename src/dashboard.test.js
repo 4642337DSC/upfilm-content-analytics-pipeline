@@ -69,6 +69,18 @@ test('buildVideoDetail returns null hook when "Written Hook" is absent', () => {
   assert.equal(detail.hook, null);
 });
 
+test('buildVideoDetail reads who is still there at 3s from the TikTok curve, never from Facebook\'s flat one', () => {
+  function text(value) { return { rich_text: [{ plain_text: JSON.stringify(value) }] }; }
+  var detail = buildVideoDetail(page({
+    'FB Retention Graph': text({ 0: 1, 3: 0.7769 }), 'TT Retention Graph': text({ 0: 1, 3: 0.7769 }),
+    'FB Comments': { number: 2 }, 'FB Shares': { number: 0 }, 'YT Shares': { number: 4 }, 'YT Saves': { number: 6 }
+  }));
+
+  assert.equal(detail.tt.retentionAt3s, 77.7);
+  assert.equal(detail.fb.retentionAt3s, undefined);
+  assert.deepEqual([detail.fb.comments, detail.fb.shares, detail.yt.shares, detail.yt.saves], [2, 0, 4, 6]);
+});
+
 test('buildLongFormRow reads views/hook from cfg-configured field names and the plain YT metric properties', () => {
   var cfg = { LONG_FORM_YT_FIELD_NAME: 'YT Views', LONG_FORM_RETENTION_FIELD_NAME: 'YT Retention @30s' };
   var p = page({
