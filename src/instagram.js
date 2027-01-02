@@ -1,7 +1,7 @@
 import { fetchGraphJson } from './http.js';
 import { GRAPH_API_VERSION } from './config.js';
 import { matchContent, findById, buildPlatformReport, settleSharedPosts } from './notion.js';
-import { monthRangeSince, isoDate, mapWithConcurrency } from './util.js';
+import { monthRangeSince, isoDate, mapWithConcurrency, utcMidnight } from './util.js';
 
 // Both insight fetches below are one call per media with no batched
 // equivalent - comfortably under Meta's per-app rate limit while still
@@ -186,12 +186,17 @@ export async function syncInstagramMonthly(cfg, oldestDate) {
 // total_value mode. So this costs one API call per day requested, not one
 // per month like the other platforms; callers should bound the range
 // accordingly for anything run on a daily schedule (see dailyViews.js).
+//
+// Meta answers with the whole Meta day that starts inside the window, whatever
+// the window's hours (see META_DAY_TIMEZONE), so each window is one UTC date.
+// Windows cut at the hour the sync ran returned the next day's views from
+// 08:00 UTC on.
 export async function fetchInstagramDailyViews(cfg, start, end) {
   var igUserId = await resolveInstagramUserId(cfg);
   var daily = {};
   var now = new Date();
   var effectiveEnd = end > now ? now : end;
-  var dayStart = new Date(start);
+  var dayStart = utcMidnight(start);
 
   while (dayStart < effectiveEnd) {
     var dayEnd = new Date(Math.min(dayStart.getTime() + 24 * 60 * 60 * 1000, effectiveEnd.getTime()));

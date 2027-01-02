@@ -40,6 +40,24 @@ export function dateKeyInTz(isoString) {
   return isoDate(new Date(isoString));
 }
 
+// Meta counts Facebook and Instagram views in whole days that run from
+// midnight to midnight US Pacific time (10:00 to 10:00 in Romania, an hour off
+// for a few weeks a year) and gives nothing finer, so a day can't be re-cut at
+// Romanian midnight. Each is filed under the date it starts on, which is the
+// same date in Romania and holds most of that Romanian day.
+export const META_DAY_TIMEZONE = 'America/Los_Angeles';
+
+// The date of the Meta day that ends at endTime (exclusive).
+export function metaDayEndingAt(endTime) {
+  return new Date(Date.parse(endTime) - 1000).toLocaleDateString('en-CA', { timeZone: META_DAY_TIMEZONE });
+}
+
+// Every Meta day starts at 07:00 or 08:00 UTC, so one UTC date holds the start
+// of exactly one of them.
+export function utcMidnight(d) {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+}
+
 // Calendar months, oldest-to-newest, covering from startDate's month through
 // the current (partial, still in progress) one. Each entry's start/end are
 // UTC-midnight boundaries suitable for since/until unix timestamps. Used to

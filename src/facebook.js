@@ -1,7 +1,7 @@
 import { fetchGraphJson } from './http.js';
 import { GRAPH_API_VERSION } from './config.js';
 import { matchContent, findById, buildPlatformReport, settleSharedPosts } from './notion.js';
-import { mapWithConcurrency } from './util.js';
+import { mapWithConcurrency, metaDayEndingAt, utcMidnight } from './util.js';
 
 // Isogreen's Shorts are posted as Facebook Reels, which live under /video_reels
 // (not the legacy /videos edge) and use the "blue_reels_play_count" metric
@@ -160,19 +160,14 @@ export async function syncFacebook(cfg, rows) {
 // case) get added together. mode "last": snapshot metrics (follower
 // counts) - a later value overwrites rather than adds.
 //
-// Each point's calendar day is derived from its POSITION in the series
-// (chunkStart + i days), not from Meta's own end_time field. A first
-// attempt trusted end_time (treating it as the exclusive end-of-day
-// boundary and stepping back 1 second) but that still mislabeled every
-// day's data as the following day - Meta's actual day-boundary convention
-// for this Page isn't reliably UTC midnight, so a fixed small offset
-// wasn't enough to reliably land back in the correct day. since/until are
-// UTC timestamps we chose ourselves, and period=day always returns one
-// point per day in chronological order starting at chunkStart, so position
-// is a source of truth end_time isn't.
+// Each point's day comes from its end_time, read in Meta's own time zone (see
+// META_DAY_TIMEZONE). Counting positions from chunkStart is wrong whenever
+// chunkStart is later in the day than 08:00 UTC: Meta then leaves that day out,
+// and every later one was filed a day early.
 async function fetchFacebookDayMetric(cfg, metric, start, end, mode) {
   var daily = {};
   var chunkEnd = new Date(end);
+  start = utcMidnight(start);
 
   while (chunkEnd > start) {
     var chunkStart = new Date(chunkEnd);
@@ -188,9 +183,9 @@ async function fetchFacebookDayMetric(cfg, metric, start, end, mode) {
     if (data.error) throw new Error('Facebook ' + metric + ' fetch failed: ' + JSON.stringify(data.error));
 
     var series = (data.data && data.data.length) ? (data.data[0].values || []) : [];
-    series.forEach(function (point, i) {
+    series.forEach(function (point) {
       if (typeof point.value !== 'number') return;
-      var dateKey = new Date(chunkStart.getTime() + i * 86400000).toISOString().slice(0, 10);
+      var dateKey = metaDayEndingAt(point.end_time);
       daily[dateKey] = mode === 'sum' ? (daily[dateKey] || 0) + point.value : point.value;
     });
 
