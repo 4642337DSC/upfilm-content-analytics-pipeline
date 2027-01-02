@@ -846,13 +846,20 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
 
   function dayTitle(day) { return WEEKDAYS[new Date(day * 864e5).getUTCDay()] + " " + shortDate(day); }
 
+  // Under the chart there is no room for full dates: the day and month, or the
+  // month alone over a long range. The year is in the title of each point.
+  function tickDate(day, r) {
+    var month = MONTHS[monthOf(day)].slice(0, 3), span = r.b - r.a;
+    return span < 300 ? Number(toIso(day).slice(8)) + " " + month : month + (span > 366 ? " ’" + String(yearOf(day)).slice(2) : "");
+  }
+
   // Daily bars up to three months, monthly ones beyond.
   function viewBuckets(r, keys) {
     var out = [];
     for (var day = r.a; day <= r.b; day++) {
       var monthly = r.b - r.a >= 92, month = monthOf(day), last = out[out.length - 1];
       if (!monthly || !last || last.month !== month) {
-        last = { month: month, tick: monthly ? MONTHS[month].slice(0, 3) + (month === 0 && r.b - r.a > 366 ? " " + yearOf(day) : "") : shortDate(day),
+        last = { month: month, tick: monthly && r.b - r.a < 300 ? MONTHS[month].slice(0, 3) : tickDate(day, r),
           title: monthly ? MONTHS[month].slice(0, 3) + " " + yearOf(day) : dayTitle(day), values: {}, total: 0 };
         out.push(last);
       }
@@ -887,7 +894,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
         if (running[k] !== undefined && day <= source[k].last + LATE) { values[k] = running[k]; }
         total += running[k] || 0;
       });
-      out.push({ tick: shortDate(day), title: dayTitle(day), values: values, total: total });
+      out.push({ tick: tickDate(day, r), title: dayTitle(day), values: values, total: total });
     }
     return out;
   }
@@ -972,7 +979,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
         return h("i", { style: "background:var(--" + k + ");height:max(1px," + (at(p.values[k]) * 98.5).toFixed(2) + "%)" });
       }));
     });
-    var every = count <= 12 ? 1 : Math.ceil(count / (layout === "phone" ? 4 : 6)), ticks = [];
+    var small = layout === "phone", every = count <= (small ? 7 : 12) ? 1 : Math.ceil(count / (small ? 4 : 6)), ticks = [];
     for (var i = Math.floor(every / 2); i < count; i += every) ticks.push({ at: (i + 0.5) / count, label: points[i].tick });
     var drawn = plot({
       gap: layout === "phone" ? (count > 45 ? "0px" : count > 12 ? "1px" : "4px") : count > 45 ? "1px" : count > 12 ? "4px" : "12px",
