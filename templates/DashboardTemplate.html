@@ -1115,6 +1115,21 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
     return { box: box, cols: cols };
   }
 
+  // Whether every so many dates under the chart, from start on, stay clear of
+  // each other and of the edges of the panel.
+  function ticksFit(points, start, every) {
+    var pen = document.createElement("canvas").getContext("2d"), free = -46, fits = true;
+    pen.font = "14px Rubik, system-ui, sans-serif";
+    // The columns are narrower than their box, for the numbers on the left.
+    var width = $("plot").clientWidth - (layout === "phone" ? 46 : 52);
+    for (var i = start; i < points.length; i += every) {
+      var half = pen.measureText(points[i].tick).width / 2, at = (i + 0.5) / points.length * width;
+      if (at - half < free || at + half > width + 12) fits = false;
+      free = at + half + 8;
+    }
+    return fits;
+  }
+
   var showBar = function () {};
 
   function renderChart() {
@@ -1161,7 +1176,10 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
       }));
     });
     var every = count <= 12 ? 1 : Math.ceil(count / (layout === "phone" ? 4 : 6)), ticks = [];
-    for (var i = Math.floor(every / 2); i < count; i += every) ticks.push({ at: (i + 0.5) / count, label: points[i].tick });
+    var start = Math.floor(every / 2);
+    // Where they don't fit, fewer dates, spread around the middle.
+    while (every < count && !ticksFit(points, start, every)) { every++; start = Math.floor((count - 1) % every / 2); }
+    for (var i = start; i < count; i += every) ticks.push({ at: (i + 0.5) / count, label: points[i].tick });
     var drawn = plot({
       gap: layout === "phone" ? (count > 45 ? "0px" : count > 12 ? "1px" : "4px") : count > 45 ? "1px" : count > 12 ? "4px" : "12px",
       grid: [1, 0.5, 0].map(function (f) { return { at: f, label: low ? num(low + (high - low) * f) : axisNumber(low + (high - low) * f) }; }),
