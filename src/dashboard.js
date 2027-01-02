@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { queryNotionDatabase, richTextToString, extractCod, buildShortsFilter, readDatedRow, isBetterDatedRow, postDateOf } from './notion.js';
+import { queryNotionDatabase, fetchNotionPageTitle, notionTiming, richTextToString, extractCod, buildShortsFilter, readDatedRow, isBetterDatedRow, postDateOf } from './notion.js';
 import { isoDate } from './util.js';
 import { escapeHtml, toScriptJson, displayName, rubikFontFaces, upfilmLogo, clientLogoHtml } from './brand.js';
 import { buildClientCard } from './clientsIndex.js';
@@ -75,6 +75,9 @@ export function buildVideoDetail(page) {
   return {
     durationS: numOrNull(props['Duration (s)']),
     hook: richTextToString(props['Written Hook']) || null,
+    // Only searched, not shown: the posted caption and the thumbnail's words.
+    caption: richTextToString(props['Text']) || null,
+    textHook: richTextToString(props['Text Hook']) || null,
     yt: {
       likes: numOrNull(props['YT Likes']), comments: numOrNull(props['YT Comments']),
       shares: numOrNull(props['YT Shares']), saves: numOrNull(props['YT Saves']),
@@ -138,9 +141,39 @@ export function buildDashboardLongFilter(cfg) {
   return { and: [{ property: 'Postat?', checkbox: { equals: true } }, tipEquals(cfg, 'Long')] };
 }
 
+// What a video is linked to, so a project or a topic can be searched for.
+var LINKED_PROPERTIES = ['Project', 'Projects', 'Topics'];
+
+export function linkedPageIds(page) {
+  var ids = [];
+  LINKED_PROPERTIES.forEach(function (name) {
+    var prop = page.properties[name];
+    ((prop && prop.relation) || []).forEach(function (r) { if (ids.indexOf(r.id) === -1) ids.push(r.id); });
+  });
+  return ids;
+}
+
+// Adds the names of linked projects and topics to each video's details. Every
+// page is read once, one after the other, to stay under Notion's rate limit.
+export async function addLinkedNames(cfg, details, linked, readTitle) {
+  var titles = {}, unreadable = 0;
+  for (var cod of Object.keys(linked)) {
+    for (var id of linked[cod]) {
+      if (id in titles) continue;
+      titles[id] = await (readTitle || fetchNotionPageTitle)(cfg, id);
+      if (!titles[id]) unreadable++;
+      await new Promise(function (resolve) { setTimeout(resolve, 350 * notionTiming.scale); });
+    }
+    details[cod].linked = linked[cod].map(function (x) { return titles[x]; }).filter(Boolean);
+  }
+  var total = Object.keys(titles).length;
+  if (total) console.log('Search: read ' + (total - unreadable) + ' of ' + total + ' linked projects and topics');
+}
+
 export async function fetchDashboardRows(cfg, thumbMap) {
   var out = [];
   var details = {};
+  var linked = {};
   var cursor = null;
   do {
     var payload = {
@@ -154,11 +187,13 @@ export async function fetchDashboardRows(cfg, thumbMap) {
       var row = buildDashboardRow(cfg, page, thumbMap);
       if (row) {
         out.push(row);
-        if (row[1]) details[row[1]] = buildVideoDetail(page);
+        if (row[1]) { details[row[1]] = buildVideoDetail(page); linked[row[1]] = linkedPageIds(page); }
       }
     });
     cursor = data.has_more ? data.next_cursor : null;
   } while (cursor);
+
+  await addLinkedNames(cfg, details, linked);
 
   out.sort(function (a, b) { return a[6] < b[6] ? -1 : a[6] > b[6] ? 1 : 0; }); // ascending by post date
   return { rows: out, details: details };

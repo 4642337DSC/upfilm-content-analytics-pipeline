@@ -210,6 +210,9 @@ button.p-row:hover { background: #131318; }
 .what .name { font-weight: 500; font-size: 17px; line-height: 1.3; text-align: left; text-wrap: pretty; overflow-wrap: break-word; }
 .what .name:hover { color: var(--dim); }
 .what .sub { display: flex; gap: 14px; font-size: 14px; color: var(--dim); }
+.found { display: block; font-size: 14px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.found mark { background: none; color: #fff; font-weight: 500; }
+.what .sub .found { flex: 1; min-width: 0; }
 .what .sub a { color: var(--dim); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #4a4a55; }
 .what .sub a:hover { color: #fff; }
 .tick { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border-radius: 999px; }
@@ -434,7 +437,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
       <div class="titled">
         <div><h2>Short Form</h2><p class="lead" id="shortLead"></p></div>
         <div class="tools">
-          <label class="search"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#a7a9b8" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M12.5 12.5L16 16"/></svg><input type="search" id="search" aria-label="Search shorts by title or code" placeholder="Title or code"></label>
+          <label class="search"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="#a7a9b8" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M12.5 12.5L16 16"/></svg><input type="search" id="search" aria-label="Search all shorts by title, code, or anything said in them" placeholder="Word, place, topic"></label>
           <div class="sets" id="shortSets"></div>
         </div>
       </div>
@@ -1025,9 +1028,9 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
     if (r.thumb) box.append(h("img", { src: r.thumb, alt: "", loading: "lazy", referrerpolicy: "no-referrer", onerror: letter })); else letter();
     return box;
   }
-  function tile(r, views, sub) {
+  function tile(r, views, sub, more) {
     return h("button", { type: "button", class: "tile", onclick: function () { openVideo(r); } }, picture(r),
-      h("span", { class: "text" }, h("span", { class: "num" }, num(views)), h("span", { class: "name clamp" }, r.name), sub && h("span", { class: "sub" }, sub)));
+      h("span", { class: "text" }, h("span", { class: "num" }, num(views)), h("span", { class: "name clamp" }, r.name), sub && h("span", { class: "sub" }, sub), more));
   }
 
   /* ===================== chart ===================== */
@@ -1334,11 +1337,56 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
   }
   var TOTAL_COLUMN = { key: "total", label: "Total views", width: 9.5, className: "num", cell: function (r) { return num(r.total); } };
 
+  // Search. Letters are compared without accents, so "campina" finds Câmpina.
+  // Titles and codes match anywhere in a word; longer texts and words of up to
+  // three letters only from the start of one, or "mp" would find every "timp".
+  // Each word has to be somewhere.
+  function foldText(text) {
+    return Array.from(text.normalize("NFC"), function (c) { var f = c.normalize("NFD").charAt(0).toLowerCase(); return f.length === c.length ? f : c; }).join("");
+  }
+  function findWord(folded, word) {
+    for (var at = folded.indexOf(word); at !== -1; at = folded.indexOf(word, at + 1)) {
+      if (!at || !/[\p{L}\p{N}]/u.test(folded.charAt(at - 1))) return at;
+    }
+    return -1;
+  }
+  function searchable(r) {
+    if (r.texts) return r.texts;
+    var d = VIDEO_DETAILS[r.cod] || {};
+    r.head = foldText(r.name + " " + r.cod);
+    r.texts = [["Project or topic", (d.linked || []).join(", ")], ["Transcript", r.transcript], ["Caption", d.caption], ["Thumbnail", d.textHook], ["Hook", d.hook]]
+      .filter(function (t) { return t[1]; })
+      .map(function (t) { var text = t[1].normalize("NFC").replace(/\s+/g, " "); return { label: t[0], text: text, folded: foldText(text) }; });
+    return r.texts;
+  }
+  // null when the video doesn't match, otherwise { found } with the place a word
+  // was found, or null there when the title and code already show them all.
+  function searchMatch(r, words) {
+    var texts = searchable(r), found = null;
+    var all = words.every(function (word) {
+      if (word.length > 3 ? r.head.indexOf(word) !== -1 : findWord(r.head, word) !== -1) return true;
+      return texts.some(function (t) {
+        var at = findWord(t.folded, word);
+        if (at === -1) return false;
+        if (!found) found = { label: t.label, text: t.text, at: at, size: word.length };
+        return true;
+      });
+    });
+    return all ? { found: found } : null;
+  }
+  function foundLine(r) {
+    var f = r.found;
+    if (!f) return null;
+    var from = f.at <= 24 ? 0 : f.text.lastIndexOf(" ", f.at - 18) + 1, end = f.at + f.size;
+    while (end < f.text.length && /[\p{L}\p{N}]/u.test(f.text.charAt(end))) end++;
+    return h("span", { class: "found" }, f.label + ": " + (from ? "…" : "") + f.text.slice(from, f.at), h("mark", null, f.text.slice(f.at, end)), f.text.slice(end, end + 90));
+  }
+
   function shortColumns() {
     var cols = [{ key: "name", label: "Short", cell: function (r) {
       return h("span", { class: "what" }, picture(r), h("span", { class: "text" },
         h("button", { type: "button", class: "name", onclick: function (e) { e.stopPropagation(); openVideo(r); } }, r.name),
-        h("span", { class: "sub" }, h("span", null, r.cod), r.link && h("a", { href: r.link, target: "_blank", rel: "noopener noreferrer", "aria-label": "Open " + r.name + " on its platform", onclick: function (e) { e.stopPropagation(); } }, "Open"))));
+        h("span", { class: "sub" }, h("span", null, r.cod), r.link && h("a", { href: r.link, target: "_blank", rel: "noopener noreferrer", "aria-label": "Open " + r.name + " on its platform", onclick: function (e) { e.stopPropagation(); } }, "Open"), foundLine(r))));
     } },
     { key: "day", label: "Posted", width: 9.5, className: "quiet", cell: function (r) { return shortDate(r.day); } },
     { key: "durationS", label: "Length", width: 5.5, className: "quiet", cell: function (r) { return length(r.durationS); } }]
@@ -1365,9 +1413,15 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
 
   var searched = "";
   function renderShort() {
-    var s = state.short, r = range(), q = state.search.trim().toLowerCase();
+    var s = state.short, r = range(), words = foldText(state.search).split(/\s+/).filter(Boolean), q = words.join(" ");
     var list = shortsFor(r), posted = list.items;
-    var items = q ? posted.filter(function (v) { return (v.name + " " + v.cod).toLowerCase().indexOf(q) !== -1; }) : posted;
+    // A search looks through every short, whatever period the page is set to.
+    SHORTS.forEach(function (v) { v.found = null; });
+    var items = !q ? posted : SHORTS.filter(function (v) {
+      var match = searchMatch(v, words);
+      if (match) v.found = match.found;
+      return match;
+    }), matches = items.length;
     var months = s.view === "months";
     if (months) items = byMonth(items);
     // A column only one of the two tables has can't sort the other.
@@ -1375,7 +1429,8 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
     if (sort !== s.key) { s.key = sort; s.dir = "desc"; }
     items = sortItems(items, s);
 
-    $("shortLead").textContent = list.none ? "None posted " + r.when + (posted.length ? ". Showing the " + plural(posted.length, "earlier one", "earlier ones") + "." : ".")
+    $("shortLead").textContent = q ? plural(matches, "short matches", "shorts match") + " out of all " + num(SHORTS.length) + ", with lifetime views"
+      : list.none ? "None posted " + r.when + (posted.length ? ". Showing the " + plural(posted.length, "earlier one", "earlier ones") + "." : ".")
       : plural(posted.length, "short", "shorts") + " posted " + r.when + ", with lifetime views";
     keepFocus($("shortSets"), function () {
       fill("shortSets", sortPills(s, renderShort), pills("View", [["table", "Table"], ["grid", "Videos"], ["months", "Months"]], s.view, function (view) {
@@ -1387,8 +1442,8 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
     if (layout !== "wide" && layout !== "phone" && s.view === "grid") shown = 12;
     var page = visible(items, s, shown);
     var body;
-    if (!items.length) body = h("p", { class: "none" }, posted.length ? "Nothing matches. Try a different word." : "Try a later date.");
-    else if (s.view === "grid") body = h("div", { class: "grid" }, page.map(function (v) { return tile(v, v.total, shortDate(v.day)); }));
+    if (!items.length) body = h("p", { class: "none" }, q ? "Nothing matches. Try a different word." : "Try a later date.");
+    else if (s.view === "grid") body = h("div", { class: "grid" }, page.map(function (v) { return tile(v, v.total, shortDate(v.day), foundLine(v)); }));
     else if (layout === "compact" || layout === "phone") body = h("div", null, page.map(months ? monthRow : shortRow));
     else if (months) body = table([
       { key: "day", label: "Month posted", width: 30, cell: function (m) { return h("button", { type: "button", class: "name", onclick: function (e) { e.stopPropagation(); openMonth(m); } }, m.name); } },
@@ -1404,7 +1459,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
   function shortRow(r) {
     return h("button", { type: "button", class: "row", onclick: function () { openVideo(r); } }, picture(r), h("span", { class: "text" },
       h("span", { class: "line" }, h("span", { class: "name" }, r.name), h("span", { class: "num" }, num(r.total))),
-      h("span", { class: "sub" }, shortDate(r.day) + (known(r.durationS) ? ", " + length(r.durationS) + " long" : "")), platformCounts(r)));
+      h("span", { class: "sub" }, shortDate(r.day) + (known(r.durationS) ? ", " + length(r.durationS) + " long" : "")), foundLine(r), platformCounts(r)));
   }
   function monthRow(m) {
     return h("button", { type: "button", class: "row", onclick: function () { openMonth(m); } }, h("span", { class: "text" },

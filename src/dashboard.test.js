@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDashboardRow, renderDashboard, buildVideoDetail, buildLongFormRow, buildDashboardShortsFilter, buildDashboardLongFilter, fetchDashboardMonthlyViews, fetchLongFormRows } from './dashboard.js';
+import { buildDashboardRow, renderDashboard, buildVideoDetail, buildLongFormRow, buildDashboardShortsFilter, buildDashboardLongFilter, fetchDashboardMonthlyViews, fetchLongFormRows, linkedPageIds, addLinkedNames } from './dashboard.js';
+import { notionTiming } from './notion.js';
 
 function page(props) {
   return { properties: props };
@@ -79,6 +80,18 @@ test('buildVideoDetail reads who is still there at 3s from the TikTok curve, nev
   assert.equal(detail.tt.retentionAt3s, 77.7);
   assert.equal(detail.fb.retentionAt3s, undefined);
   assert.deepEqual([detail.fb.comments, detail.fb.shares, detail.yt.shares, detail.yt.saves], [2, 0, 4, 6]);
+});
+
+test('addLinkedNames reads each linked project or topic once and skips the unreadable', async () => {
+  var ids = linkedPageIds(page({ 'Project': { relation: [{ id: 'a' }] }, 'Topics': { relation: [{ id: 'b' }, { id: 'a' }] } }));
+  assert.deepEqual(ids, ['a', 'b']);
+  assert.deepEqual(linkedPageIds(page({})), []);
+
+  var asked = [], details = { one: {}, two: {} };
+  notionTiming.scale = 0;
+  await addLinkedNames({}, details, { one: ids, two: ['a'] }, async function (cfg, id) { asked.push(id); return id === 'a' ? 'Casa Test' : null; });
+  assert.deepEqual(asked, ['a', 'b']);
+  assert.deepEqual([details.one.linked, details.two.linked], [['Casa Test'], ['Casa Test']]);
 });
 
 test('buildLongFormRow reads views/hook from cfg-configured field names and the plain YT metric properties', () => {

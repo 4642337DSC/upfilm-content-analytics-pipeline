@@ -171,6 +171,22 @@ export async function archiveNotionPage(cfg, pageId) {
 var RETRYABLE_NOTION_ERRORS = ['rate_limited', 'internal_server_error', 'service_unavailable', 'gateway_timeout'];
 var NOTION_READ_ATTEMPTS = 6;
 
+// The title of a linked page, or null when it can't be read (not shared with
+// the integration, for one).
+export async function fetchNotionPageTitle(cfg, pageId) {
+  for (var attempt = 1; attempt <= 4; attempt++) {
+    var data = null;
+    try { data = await fetchJson('https://api.notion.com/v1/pages/' + pageId, { headers: notionHeaders(cfg) }); } catch (e) { data = { object: 'error', code: 'service_unavailable' }; }
+    if (data && data.object !== 'error') {
+      var title = Object.keys(data.properties || {}).map(function (k) { return data.properties[k]; }).find(function (p) { return p.type === 'title'; });
+      return title ? title.title.map(function (t) { return t.plain_text; }).join('').trim() || null : null;
+    }
+    if (!data || RETRYABLE_NOTION_ERRORS.indexOf(data.code) === -1) return null;
+    await sleep(attempt * 1000 * notionTiming.scale);
+  }
+  return null;
+}
+
 export async function queryNotionDatabase(cfg, databaseId, payload) {
   for (var attempt = 1; ; attempt++) {
     var data, retryAfterS = 0;
