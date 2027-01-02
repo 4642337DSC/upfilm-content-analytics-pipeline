@@ -31,6 +31,11 @@
   /* Ultrawide screens only, set by fit(): the layout is drawn 1080 high and scaled to the window. */
   --z: 1;
   --w: 3840px;
+  /* All motion on the page uses these, in the script too. */
+  --ease: cubic-bezier(.22, 1, .36, 1);
+  --quick: 150ms;
+  --calm: 260ms;
+  --slow: 450ms;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -43,6 +48,7 @@ a:hover { color: var(--dim); }
 button, input { font: inherit; color: inherit; }
 button { border: 0; background: none; padding: 0; cursor: pointer; }
 :focus-visible, .search:focus-within { outline: 2px solid #fff; outline-offset: 3px; }
+a, button, .t tr.open > * { transition: color var(--quick) var(--ease), background-color var(--quick) var(--ease), border-color var(--quick) var(--ease), filter var(--quick) var(--ease); }
 svg.icon { flex: none; display: block; }
 .dim { color: var(--dim); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -78,10 +84,12 @@ svg.icon { flex: none; display: block; }
 .dates button:hover { background: var(--raise); color: #fff; }
 
 /* ---------- controls ---------- */
-.pills { display: flex; padding: 4px; border-radius: 999px; background: var(--pill); }
-.pills button { min-height: 44px; padding: 0 clamp(12px, 1.4vw, 18px); border-radius: 999px; font-weight: 500; white-space: nowrap; color: var(--soft); }
+.pills { position: relative; isolation: isolate; display: flex; padding: 4px; border-radius: 999px; background: var(--pill); }
+.pills button { position: relative; min-height: 44px; padding: 0 clamp(12px, 1.4vw, 18px); border-radius: 999px; font-weight: 500; white-space: nowrap; color: var(--soft); }
 .pills button:hover { color: #fff; }
-.pills button[aria-pressed="true"] { background: #fff; color: #000; }
+.pills button[aria-pressed="true"] { color: #000; }
+/* The white shape is its own layer, under every label, so that it can slide. */
+.pills button[aria-pressed="true"]::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: #fff; }
 .search { flex: 0 1 300px; min-width: 200px; display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 18px; border-radius: 999px; background: var(--pill); }
 .search svg { flex: none; }
 .search input { flex: 1; min-width: 0; height: 44px; border: 0; outline: 0; background: transparent; color: #fff; }
@@ -97,6 +105,9 @@ svg.icon { flex: none; display: block; }
 .hero { flex: 1 1 470px; min-width: 0; display: flex; flex-direction: column; }
 .hero .label, .reels .label { font-size: 18px; color: var(--dim); }
 .hero .total { font: 700 clamp(84px, 8.6vw, 124px)/1.06 var(--display); letter-spacing: -.035em; margin-left: -.04em; }
+.hero .total .roll { white-space: nowrap; }
+.hero .total .roll span { display: inline-block; }
+.hero .total .gone { position: absolute; opacity: 0; pointer-events: none; }
 .hero .total.long { font-size: clamp(68px, 7vw, 100px); }
 .hero .total.words { font-size: clamp(44px, 5vw, 68px); letter-spacing: -.02em; margin: 8px 0 4px; }
 .hero .change { margin-top: 10px; font-size: 18px; color: var(--dim); text-wrap: pretty; }
@@ -115,7 +126,7 @@ button.p-row:hover { background: #131318; }
 .p-name small.stale { color: var(--warn); }
 .p-row b { font-weight: 500; }
 .p-row .track { display: block; height: 4px; margin-top: 10px; border-radius: 4px; background: var(--line); }
-.p-row .track i { display: block; height: 4px; border-radius: 4px; }
+.p-row .track i { display: block; height: 4px; border-radius: 4px; transform-origin: 0 50%; }
 .reels { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
 .top3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 
@@ -124,7 +135,7 @@ button.p-row:hover { background: #131318; }
 .reel img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .reel.flat { aspect-ratio: 16 / 9; }
 .tile { display: flex; flex-direction: column; gap: 12px; min-width: 0; width: 100%; text-align: left; color: #fff; }
-.tile .reel { transition: transform .25s; }
+.tile .reel { transition: transform var(--calm) var(--ease); }
 .tile:hover .reel { transform: translateY(-4px); }
 .tile .text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .tile .num { font-size: 20px; line-height: 1.2; }
@@ -148,7 +159,7 @@ button.p-row:hover { background: #131318; }
 .plot .gridline { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); }
 .plot .gridline span { position: absolute; left: 0; top: -10px; padding-right: 8px; background: var(--ground, var(--panel)); font-size: 14px; line-height: 20px; color: var(--dim); }
 .cols { position: relative; display: flex; height: var(--h); border-radius: 4px; }
-.cols > div { flex: 1 1 0; min-width: 0; height: 100%; padding: 0 var(--gap, 4px); display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; border-radius: 6px 6px 0 0; }
+.cols > div { flex: 1 1 0; min-width: 0; height: 100%; padding: 0 var(--gap, 4px); display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; border-radius: 6px 6px 0 0; transform-origin: 50% 100%; transition: background-color var(--quick) var(--ease); }
 .cols > div.on { background: #1c1c22; }
 .cols i { display: block; flex: none; }
 .cols i:first-child { border-radius: 4px 4px 0 0; }
@@ -223,6 +234,10 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
 .sheet { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: rgba(0, 0, 0, .82); color: #fff; overflow-y: auto; }
 .sheet::backdrop { background: none; }
 .sheet-in { position: relative; width: min(1120px, 100% - 2 * var(--gutter)); margin: 48px auto; padding: 32px; border-radius: 25px; background: var(--panel); }
+/* A closed pop-up fading out, and the thumbnail on its way in or out of one. */
+.ghost { position: fixed; inset: 0; z-index: 9; overflow: hidden; opacity: 0; pointer-events: none; }
+.ghost .sheet-in { opacity: 0; }
+.flier { position: fixed; z-index: 10; margin: 0; pointer-events: none; transform-origin: 0 0; }
 .sheet-nav { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 26px; }
 .sheet-nav h2 { font: 700 30px/1.2 var(--display); text-wrap: pretty; outline: 0; }
 .sheet-nav p { margin-top: 6px; color: var(--dim); }
@@ -367,7 +382,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .tile .reel { transition: none; }
+  *, *::before { transition: none !important; }
 }
 </style>
 </head>
@@ -573,9 +588,187 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
   // keyboard focus back on its successor.
   function keepFocus(container, draw) {
     var at = Array.prototype.indexOf.call(container.querySelectorAll("button"), document.activeElement);
+    var were = pillPlaces(container);
     draw();
     if (at !== -1) { var next = container.querySelectorAll("button")[at]; if (next) next.focus(); }
+    slidePills(container, were);
   }
+
+  /* ===================== motion ===================== */
+  // The page is always drawn in its final state first. Motion is only played
+  // over that, starting from where things were on screen, and never holds a
+  // value of its own: when it ends, is cut short by the next click or does
+  // not run at all, what is left is the page as drawn.
+  var CALM_SCREEN = window.matchMedia("(prefers-reduced-motion: reduce)");
+  var rootStyle = getComputedStyle(document.documentElement);
+  var EASE = rootStyle.getPropertyValue("--ease").trim();
+  var QUICK = parseFloat(rootStyle.getPropertyValue("--quick")), CALM = parseFloat(rootStyle.getPropertyValue("--calm")), SLOW = parseFloat(rootStyle.getPropertyValue("--slow"));
+
+  function moves() { return !CALM_SCREEN.matches && !document.hidden && !!Element.prototype.animate; }
+  function play(node, frames, ms, delay, pseudo) {
+    if (!node || !moves()) return null;
+    var options = { duration: ms, delay: delay || 0, easing: EASE, fill: "backwards" };
+    if (pseudo) options.pseudoElement = pseudo;
+    return node.animate(frames, options);
+  }
+  function each(nodes, fn) { Array.prototype.forEach.call(nodes, fn); }
+  function soften(node) { return play(node, [{ opacity: 0.25 }, { opacity: 1 }], CALM); }
+
+  // Where the white shape is in each row of buttons, also halfway a slide.
+  function pillPlaces(container) {
+    return moves() ? Array.prototype.map.call(container.querySelectorAll(".pills"), function (group) {
+      var buttons = Array.prototype.slice.call(group.children);
+      var at = buttons.findIndex(function (b) { return b.getAttribute("aria-pressed") === "true"; });
+      if (at === -1) return null;
+      var shape = getComputedStyle(buttons[at], "::before"), left = buttons[at].offsetLeft + (parseFloat(shape.left) || 0);
+      return { at: at, button: buttons[at], left: left, right: left + (parseFloat(shape.width) || buttons[at].offsetWidth) };
+    }) : [];
+  }
+  function slidePills(container, were) {
+    if (!were.length) return;
+    pillPlaces(container).forEach(function (now, i) {
+      var was = were[i];
+      if (!was || !now || Math.abs(was.left - now.left) + Math.abs(was.right - now.right) < 2) return;
+      play(now.button, [{ left: was.left - now.left + "px", right: now.right - was.right + "px" }, { left: "0px", right: "0px" }], CALM, 0, "::before");
+      if (was.at === now.at) return;
+      // The labels change colour as the shape passes, so both stay readable.
+      play(now.button, [{ color: "#d7d8e0" }, { color: "#000" }], QUICK);
+      play(now.button.parentNode.children[was.at], [{ color: "#000" }, { color: "#d7d8e0" }], QUICK);
+    });
+  }
+
+  // The big number: the old one leaves and the digits of the new one follow,
+  // upwards when it grew and downwards when it shrank. Screen readers only
+  // ever get the new one.
+  function rollNumber(was) {
+    var box = document.querySelector("#hero .total"), text = box.textContent;
+    if (!moves() || text === was.text) return;
+    if (!/^[\d,]+$/.test(text)) { soften(box); return; }
+    function value(t) { return Number(t.replace(/,/g, "")) || 0; }
+    var way = value(text) >= value(was.text) ? 1 : -1, last;
+    var digits = text.split("").map(function (c) { return h("span", null, c); });
+    var roll = h("span", { class: "roll", "aria-hidden": "true" }, digits);
+    box.replaceChildren(h("span", { class: "sr" }, text), roll);
+    if (was.text) {
+      var gone = h("span", { class: "gone", "aria-hidden": "true", style: "font-size:" + was.size }, was.text);
+      roll.before(gone);
+      play(gone, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(" + -0.12 * way + "em)" }], QUICK);
+    }
+    digits.forEach(function (d, i) {
+      last = play(d, [{ opacity: 0, transform: "translateY(" + 0.18 * way + "em)" }, { opacity: 1, transform: "none" }], SLOW, (was.text ? 0 : 100) + i * 14);
+    });
+    last.onfinish = function () { box.textContent = text; };
+  }
+
+  function overviewPlaces() {
+    var total = document.querySelector("#hero .total");
+    return {
+      text: total ? (total.querySelector(".sr") || total).textContent : "", size: total ? getComputedStyle(total).fontSize : "",
+      rows: Array.prototype.map.call(document.querySelectorAll("#hero .p-row"), function (row) {
+        var bar = row.querySelector(".track i");
+        return { opacity: getComputedStyle(row).opacity, width: bar ? bar.getBoundingClientRect().width : 0 };
+      })
+    };
+  }
+  function moveOverview(was) {
+    if (!moves()) return;
+    rollNumber(was);
+    each(document.querySelectorAll("#hero .p-row"), function (row, i) {
+      var old = was.rows[i] || { opacity: null, width: 0 }, bar = row.querySelector(".track i"), first = !was.rows.length;
+      var opacity = getComputedStyle(row).opacity, width = bar ? bar.getBoundingClientRect().width : 0;
+      if (old.opacity !== null && old.opacity !== opacity) play(row, [{ opacity: old.opacity }, { opacity: opacity }], CALM);
+      if (width && Math.abs(old.width - width) > 0.5) play(bar, [{ transform: "scaleX(" + (old.width / width).toFixed(4) + ")" }, { transform: "none" }], SLOW, first ? 200 + i * 50 : 0);
+    });
+  }
+
+  // The outline of the bar chart as it is on screen: heights, left to right.
+  function barHeights() {
+    return moves() ? Array.prototype.map.call(document.querySelectorAll("#plot .cols > div"), function (col) {
+      return col.firstElementChild ? barHeight(col) : 0;
+    }) : [];
+  }
+  function barHeight(col) { return col.lastElementChild.getBoundingClientRect().bottom - col.firstElementChild.getBoundingClientRect().top; }
+
+  // Bars start from the old outline, also when there are more or fewer of
+  // them now, and lines are drawn from left to right. what: chart and dates.
+  var chartWas = null;
+  function moveChart(old, columns, lines, what) {
+    var first = chartWas === null, same = chartWas === what;
+    chartWas = what;
+    if (!moves()) return;
+    if (lines) {
+      if (same) soften(lines);
+      else play(lines, [{ clipPath: "inset(-10px 100% -10px -10px)" }, { clipPath: "inset(-10px -10px -10px -10px)" }], SLOW * 1.4, first ? 200 : 0);
+      return;
+    }
+    var fresh = !old.some(Boolean), now = columns.map(function (c) { return c.firstElementChild ? barHeight(c) : 0; });
+    columns.forEach(function (c, i) {
+      if (!now[i]) return;
+      var from = fresh ? 0 : old[Math.floor((i + 0.5) / columns.length * old.length)] / now[i];
+      if (Math.abs(from - 1) * now[i] < 0.5) return;
+      play(c, [{ transform: "scaleY(" + Math.min(from, 8).toFixed(4) + ")" }, { transform: "none" }], SLOW, (first ? 200 : 0) + (fresh ? i / columns.length * 150 : 0));
+    });
+  }
+
+  // A list fades in lightly when it shows something else than before. With
+  // "Show all" only the added rows do; while searching nothing does.
+  var listed = {};
+  function settle(id, view, ids, still) {
+    var was = listed[id], now = [view].concat(ids);
+    listed[id] = now;
+    if (!was || still) return;
+    function begins(a, b) { return a.length <= b.length && a.every(function (x, i) { return x === b[i]; }); }
+    if (begins(now, was)) return;
+    var body = $(id).firstElementChild;
+    if (body.tBodies) body = body.tBodies[0];
+    if (begins(was, now)) each(Array.prototype.slice.call(body.children, was.length - 1, was.length + 23), soften);
+    else soften(body);
+  }
+
+  // First view: what the script fills in rises into place, one after another.
+  function enter() {
+    ["hero", "reels", "shortList", "longList", "benchTable"].forEach(function (id, i) {
+      play($(id), [{ opacity: 0, transform: "translateY(12px)" }, { opacity: 1, transform: "none" }], SLOW, i * 50);
+    });
+  }
+
+  /* A video opens out of the thumbnail that was pressed and closes back to it. */
+  var pressed = null, flight = null;
+  document.addEventListener("click", function (e) { pressed = e.target; }, true);
+
+  function place(reel) {
+    var r = reel.getBoundingClientRect(), style = getComputedStyle(reel), zoom = r.width / reel.offsetWidth;
+    return { x: r.left, y: r.top, w: r.width, h: r.height, radius: parseFloat(style.borderTopLeftRadius) * zoom, font: parseFloat(style.fontSize) * zoom };
+  }
+  function inSight(reel) {
+    if (!reel || !reel.isConnected) return false;
+    var r = reel.getBoundingClientRect();
+    return r.width > 0 && reel.contains(document.elementFromPoint(r.left + r.width / 2, r.top + 3));
+  }
+  function land() {
+    if (!flight) return;
+    var f = flight;
+    flight = null;
+    f.copy.remove();
+    f.hidden.forEach(function (a) { a.cancel(); });
+  }
+  // The copy is laid out where it ends; the real thumbnails at both ends
+  // stay out of sight until it is there.
+  function fly(reel, from, to, host, hide) {
+    land();
+    var copy = reel.cloneNode(true), sx = from.w / to.w, sy = from.h / to.h;
+    copy.className = "reel flier";
+    copy.setAttribute("aria-hidden", "true");
+    Object.assign(copy.style, { left: to.x + "px", top: to.y + "px", width: to.w + "px", height: to.h + "px", borderRadius: to.radius + "px", fontSize: to.font + "px" });
+    each(copy.querySelectorAll("img"), function (img) { img.loading = "eager"; img.decoding = "sync"; });
+    host.append(copy);
+    flight = { copy: copy, hidden: hide.map(function (node) { return play(node, [{ opacity: 0 }, { opacity: 0 }], SLOW); }) };
+    play(copy, [{ borderRadius: from.radius / sx + "px" }, { borderRadius: to.radius + "px" }], SLOW);
+    play(copy, [{ transform: "translate(" + (from.x - to.x) + "px," + (from.y - to.y) + "px) scale(" + sx + "," + sy + ")" }, { transform: "none" }], SLOW)
+      .onfinish = function () { if (flight && flight.copy === copy) land(); };
+  }
+  // It flies over the window, so scrolling would pull its ends away.
+  document.addEventListener("scroll", land, true);
 
   /* ===================== prepared data ===================== */
   var SHORTS = RAW.map(function (r) {
@@ -674,9 +867,10 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
           rangeChanged();
         }));
     });
-    var custom = state.range === "custom";
+    var custom = state.range === "custom", opened = custom && $("dates").hidden;
     $("dates").hidden = !custom;
     if (custom) renderDates();
+    if (opened) play($("dates"), [{ opacity: 0 }, { opacity: 1 }], CALM);
   }
 
   function renderDates() {
@@ -770,6 +964,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
       change = [h("b", null, percentChange(total - (without ? o.now.tt || 0 : 0), before)), " on the " + (o.days === 1 ? "day" : o.days + " days") + " before, which had " + num(before) + (without ? ". TikTok isn’t compared, as its earlier numbers are incomplete." : "")];
     }
 
+    var was = overviewPlaces();
     keepFocus($("hero"), function () {
       fill("hero",
         h("div", { class: "label" }, label),
@@ -777,6 +972,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
         h("div", { class: "change" }, change),
         platformRows(o));
     });
+    moveOverview(was);
     renderTopReels(o);
   }
 
@@ -823,6 +1019,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
     fill("reels",
       h("div", { class: "label" }, label + (state.platform && !list.none ? ", by " + NAME[state.platform] + " views" : "")),
       best.length > 0 && h("div", { class: "top3" }, best.map(function (r) { return tile(r, r[key], list.none ? shortDate(r.day) : null); })));
+    settle("reels", key, best.map(function (r) { return r.cod; }));
   }
 
   /* ===================== video tiles ===================== */
@@ -927,6 +1124,21 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
     return { box: box, cols: cols };
   }
 
+  // Whether every so many dates under the chart, from start on, stay clear of
+  // each other and of the edges of the panel.
+  function ticksFit(points, start, every) {
+    var pen = document.createElement("canvas").getContext("2d"), free = -46, fits = true;
+    pen.font = "14px Rubik, system-ui, sans-serif";
+    // The columns are narrower than their box, for the numbers on the left.
+    var width = $("plot").clientWidth - (layout === "phone" ? 46 : 52);
+    for (var i = start; i < points.length; i += every) {
+      var half = pen.measureText(points[i].tick).width / 2, at = (i + 0.5) / points.length * width;
+      if (at - half < free || at + half > width + 12) fits = false;
+      free = at + half + 8;
+    }
+    return fits;
+  }
+
   var showBar = function () {};
 
   function renderChart() {
@@ -973,7 +1185,10 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
       }));
     });
     var every = count <= 12 ? 1 : Math.ceil(count / (layout === "phone" ? 4 : 6)), ticks = [];
-    for (var i = Math.floor(every / 2); i < count; i += every) ticks.push({ at: (i + 0.5) / count, label: points[i].tick });
+    var start = Math.floor(every / 2);
+    // Where they don't fit, fewer dates, spread around the middle.
+    while (every < count && !ticksFit(points, start, every)) { every++; start = Math.floor((count - 1) % every / 2); }
+    for (var i = start; i < count; i += every) ticks.push({ at: (i + 0.5) / count, label: points[i].tick });
     var drawn = plot({
       gap: layout === "phone" ? (count > 45 ? "0px" : count > 12 ? "1px" : "4px") : count > 45 ? "1px" : count > 12 ? "4px" : "12px",
       grid: [1, 0.5, 0].map(function (f) { return { at: f, label: low ? num(low + (high - low) * f) : axisNumber(low + (high - low) * f) }; }),
@@ -982,7 +1197,9 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
         return { color: "var(--" + k + ")", points: points.map(function (p, i) { return known(p.values[k]) ? [(i + 0.5) / count, at(p.values[k])] : null; }).filter(Boolean) };
       }).filter(function (l) { return l.points.length; })
     });
+    var old = barHeights();
     fill("plot", drawn.box);
+    moveChart(old, columns, drawn.cols.querySelector("svg"), [mode, r.a, b].join());
 
     var peak = points.reduce(function (best, p, i) { return p.total > points[best].total ? i : best; }, 0);
     var rest = mode === "views" ? peak : count - 1;
@@ -1145,6 +1362,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
     return Object.keys(months).map(function (id) { return months[id]; });
   }
 
+  var searched = "";
   function renderShort() {
     var s = state.short, r = range(), q = state.search.trim().toLowerCase();
     var list = shortsFor(r), posted = list.items;
@@ -1177,6 +1395,8 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
     ].concat(platformColumns(12), [Object.assign({}, TOTAL_COLUMN, { width: 12 })]), page, s, renderShort, openMonth, "months");
     else body = table(shortColumns(), page, s, renderShort, openVideo);
     fill("shortList", body);
+    settle("shortList", s.view, page.map(function (v) { return months ? v.name : v.cod; }), q !== searched);
+    searched = q;
     renderMore("shortMore", s, shown, items.length, renderShort, months ? "months" : "shorts");
   }
 
@@ -1234,6 +1454,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
       return longLink(r, { class: "row" }, picture(r, true), h("span", { class: "text" }, h("span", { class: "num" }, num(r.total)), h("span", { class: "name" }, r.name),
         h("span", { class: "sub" }, line(r) + ", " + share(r.at30) + " still there after 30 seconds, " + plural(r.likes || 0, "like", "likes") + ", " + plural(r.comments || 0, "comment", "comments"))));
     })) : table(LONG_COLUMNS, page, s, renderLong));
+    settle("longList", s.view, page.map(function (r) { return r.cod; }));
     renderMore("longMore", s, shown, items.length, renderLong, "videos");
   }
 
@@ -1307,19 +1528,50 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
         .concat(BENCH_PLATFORMS.map(function (p) { return { key: p.key, label: platformHead(p), width: 68 / BENCH_PLATFORMS.length, cell: function (m) { return text(p, m); } }; })),
         METRICS, null, null, null, "stats"));
     }
+    settle("benchTable", state.bench, []);
   }
   function platformHead(p) { return icon(p.key, 22, p.label); }
 
   /* ===================== pop-up ===================== */
-  var sheet = $("sheet"), stack = [];
+  var sheet = $("sheet"), stack = [], origin = null;
   // Each page of the pop-up is { title, sub, slim, body }, body being a
   // function that builds its content. Opening one from another stacks them.
   function openSheet(page) {
-    if (!sheet.open) stack = [];
+    var fresh = !sheet.open, item = moves() && pressed && pressed.closest(".tile, .row, tr");
+    land();
+    origin = item && item.querySelector(".reel");
+    var from = inSight(origin) && place(origin);
+    if (fresh) stack = [];
     stack.push(page);
     drawSheet();
-    if (!sheet.open) { sheet.showModal(); document.documentElement.classList.add("locked"); }
+    if (fresh) { sheet.showModal(); document.documentElement.classList.add("locked"); }
     $("sheetTitle").focus();
+
+    var reel = $("sheetIn").querySelector(".side .reel"), to = reel && from && place(reel);
+    if (fresh) play(sheet, [{ backgroundColor: "rgba(0, 0, 0, 0)" }, { backgroundColor: "rgba(0, 0, 0, .82)" }], CALM);
+    play($("sheetIn"), [{ opacity: 0 }, { opacity: 1 }], QUICK);
+    play($("sheetIn"), [{ transform: "scale(.985)" }, { transform: "none" }], CALM);
+    if (to) fly(origin, from, to, sheet, origin.isConnected ? [origin, reel] : [reel]);
+  }
+  // Closes at once, so the page and the keyboard focus are back right away;
+  // what still fades out is only a picture of the pop-up.
+  function closeSheet() {
+    if (!moves()) { sheet.close(); return; }
+    land();
+    var panel = $("sheetIn"), reel = panel.querySelector(".side .reel"), top = sheet.scrollTop;
+    var from = inSight(reel) && place(reel);
+    sheet.close();
+    document.documentElement.classList.remove("locked");
+    var copy = h("div", { class: panel.className });
+    copy.append.apply(copy, panel.childNodes);
+    each(copy.querySelectorAll("[id]"), function (node) { node.removeAttribute("id"); });
+    var back = from && inSight(origin) && place(origin);
+    var ghost = h("div", { class: "sheet ghost", "aria-hidden": "true", inert: true }, copy);
+    document.body.append(ghost);
+    ghost.scrollTop = top;
+    play(ghost, [{ opacity: 1 }, { opacity: 0 }], CALM).onfinish = function () { ghost.remove(); };
+    play(copy, [{ opacity: 1 }, { opacity: 0 }], QUICK);
+    if (back) { fly(reel, from, back, document.body, [origin]); reel.style.visibility = "hidden"; }
   }
   function drawSheet() {
     var page = stack[stack.length - 1];
@@ -1327,12 +1579,13 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
     fill("sheetIn", h("div", { class: "sheet-nav" },
       h("div", null, h("h2", { id: "sheetTitle", tabindex: "-1" }, page.title), h("p", null, page.sub)),
       h("div", { class: "acts" },
-        stack.length > 1 && h("button", { type: "button", class: "round", onclick: function () { stack.pop(); drawSheet(); } }, icon("prev", 16), "Back"),
-        h("button", { type: "button", class: "round", "aria-label": "Close", onclick: function () { sheet.close(); } }, icon("close", 18)))),
+        stack.length > 1 && h("button", { type: "button", class: "round", onclick: function () { stack.pop(); land(); drawSheet(); soften($("sheetIn").lastElementChild); } }, icon("prev", 16), "Back"),
+        h("button", { type: "button", class: "round", "aria-label": "Close", onclick: closeSheet }, icon("close", 18)))),
       page.body());
     sheet.scrollTop = 0;
   }
-  sheet.addEventListener("click", function (e) { if (e.target === sheet) sheet.close(); });
+  sheet.addEventListener("click", function (e) { if (e.target === sheet) closeSheet(); });
+  sheet.addEventListener("cancel", function (e) { e.preventDefault(); closeSheet(); });
   sheet.addEventListener("close", function () { if (!sheet.open) document.documentElement.classList.remove("locked"); });
 
   function videoLine(r) { return [r.cod, longDate(r.day), known(r.durationS) && length(r.durationS) + " long"].filter(Boolean).join(" · "); }
@@ -1508,6 +1761,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
   renderRange();
   renderOverview();
   fit();
+  enter();
   window.addEventListener("resize", fit);
 })();
 </script>
