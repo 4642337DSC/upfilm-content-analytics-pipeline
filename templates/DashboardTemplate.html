@@ -151,7 +151,7 @@ button.p-row:hover { background: #131318; }
 .chart { margin-top: 56px; padding: clamp(20px, 2.4vw, 32px); border-radius: 25px; background: var(--panel); --h: 260px; }
 .chart-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 20px; }
 .chart .pills { background: var(--raise); }
-.read { display: flex; flex-wrap: wrap; gap: 4px 16px; font-variant-numeric: tabular-nums; color: var(--dim); }
+.read { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 4px 16px; font-variant-numeric: tabular-nums; color: var(--dim); }
 .read b { font-weight: 500; color: #fff; }
 .key { display: flex; align-items: center; gap: 7px; }
 .key i { width: 10px; height: 10px; border-radius: 3px; }
@@ -164,6 +164,9 @@ button.p-row:hover { background: #131318; }
 .cols i { display: block; flex: none; }
 .cols i:first-child { border-radius: 4px 4px 0 0; }
 .cols svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.cols.scrub { cursor: ew-resize; touch-action: pan-y; }
+.cols .cursor { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--soft); pointer-events: none; }
+.cols .dot { position: absolute; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%; box-shadow: 0 0 0 2px var(--ground, var(--panel)); pointer-events: none; }
 .cols path { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .ticks { position: relative; height: 20px; margin-top: 10px; font-size: 14px; color: var(--dim); }
 .ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
@@ -365,7 +368,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
 .wide #long-form[hidden] ~ #benchmarks .bench td, .wide #long-form[hidden] ~ #benchmarks .bench tbody th { padding: 34px 0; }
 .wide .sheet-in { zoom: var(--z); width: min(2500px, 94%); margin-top: 40px; margin-bottom: 40px; }
 .wide .sheet-in.slim { width: 1120px; }
-.wide .video { grid-template-columns: 380px minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr); gap: 0 56px; }
+.wide .video { grid-template-columns: 380px minmax(0, 1fr) minmax(0, 1.4fr); gap: 0 56px; }
 .wide .video { grid-template-rows: auto 1fr; }
 .wide .video .side { grid-row: 1 / span 2; }
 .wide .video .wide-row { grid-column: auto; }
@@ -1668,10 +1671,83 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
       lines: lines.map(function (l) { return { color: "var(--" + l.key + ")", points: l.points.map(function (p) { return [p[0], p[1] / most]; }) }; })
     });
     drawn.box.style.setProperty("--h", "190px");
-    return [h("div", { class: "read" }, lines.map(function (l) {
-      var end = l.points[l.points.length - 1];
-      return h("span", { class: "key" }, h("i", { style: "background:var(--" + l.key + ")" }), NAME[l.key] + ", " + Math.round(end[1] * 100) + "% at the end" + (l.key === "fb" && capped ? " of its data" : ""));
-    })), drawn.box, h("p", { class: "note" }, "Viewers still watching at each point. Above 100% means parts were replayed." + (capped ? " Facebook only measures the first 40 seconds or so." : ""))];
+    var read = h("div", { class: "read" });
+    function rest() {
+      read.replaceChildren.apply(read, lines.map(function (l) {
+        var end = l.points[l.points.length - 1];
+        return lineKey(l, NAME[l.key] + ", " + Math.round(end[1] * 100) + "% at the end" + (l.key === "fb" && capped ? " of its data" : ""));
+      }));
+    }
+    rest();
+    scrub(drawn.cols, read, lines, most, detail.durationS, rest);
+    return [read, drawn.box, h("p", { class: "note" }, "Viewers still watching at each point. Above 100% means parts were replayed." + (capped ? " Facebook only gives the first 40 seconds of any video." : ""))];
+  }
+  function lineKey(l, text) { return h("span", { class: "key" }, h("i", { style: "background:var(--" + l.key + ")" }), text); }
+
+  // Pointing at, dragging over or using the arrow keys on a retention chart
+  // reads every line at that second (or percent, for a video of unknown length).
+  function scrub(cols, read, lines, most, durationS, rest) {
+    var steps = known(durationS) && durationS >= 1 ? Math.round(durationS) : 100, now = null;
+    var cursor = h("span", { class: "cursor" }), dots = lines.map(function (l) { return h("span", { class: "dot", style: "background:var(--" + l.key + ")" }); });
+    function label(i) { return steps === 100 && !known(durationS) ? i + "% in" : length(i); }
+    function show(i) {
+      if (i === now) return;
+      if (now === null) read.style.minHeight = read.offsetHeight + "px"; // the chart must not jump when the text gets shorter
+      now = i;
+      if (i === null) {
+        [cursor].concat(dots).forEach(function (node) { node.remove(); });
+        rest();
+        return;
+      }
+      var x = i / steps, left = (x * 100).toFixed(3) + "%";
+      cursor.style.left = left;
+      cols.append(cursor);
+      read.replaceChildren(h("b", null, label(i)));
+      lines.forEach(function (l, n) {
+        var v = valueAt(l.points, x);
+        if (v === null) dots[n].remove();
+        else {
+          dots[n].style.left = left;
+          dots[n].style.top = ((1 - v / most * 0.985) * 100).toFixed(3) + "%";
+          cols.append(dots[n]);
+        }
+        read.append(lineKey(l, NAME[l.key] + " " + (v === null ? "–" : Math.round(v * 100) + "%")));
+      });
+    }
+    function point(e) {
+      var box = cols.getBoundingClientRect();
+      show(Math.max(0, Math.min(steps, Math.round((e.clientX - box.left) / box.width * steps))));
+    }
+    cols.classList.add("scrub");
+    cols.tabIndex = 0;
+    cols.setAttribute("role", "group");
+    cols.setAttribute("aria-label", "Retention by platform. Use the left and right arrow keys to read each second.");
+    read.setAttribute("aria-live", "polite");
+    cols.addEventListener("pointerdown", function (e) { cols.setPointerCapture(e.pointerId); point(e); });
+    cols.addEventListener("pointermove", point);
+    // A finger leaves the reading in place, a mouse clears it.
+    cols.addEventListener("pointerleave", function (e) { if (e.pointerType !== "touch") show(null); });
+    cols.addEventListener("blur", function () { show(null); });
+    cols.addEventListener("keydown", function (e) {
+      var move = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      if (!move) return;
+      e.preventDefault();
+      show(now === null ? (move > 0 ? 0 : steps) : Math.max(0, Math.min(steps, now + move)));
+    });
+  }
+  // A line's height at x, between the two points around it; null where it has
+  // no data. Half a step past its last point still counts as that point.
+  function valueAt(points, x) {
+    var last = points[points.length - 1], near = points.length > 1 ? (last[0] - points[0][0]) / (points.length - 1) / 2 : 0;
+    if (x < points[0][0]) return points[0][0] - x <= near + 1e-9 ? points[0][1] : null;
+    if (x > last[0]) return x - last[0] <= near + 1e-9 ? last[1] : null;
+    for (var i = 1; i < points.length; i++) {
+      if (x <= points[i][0]) {
+        var a = points[i - 1], b = points[i], part = b[0] === a[0] ? 1 : (x - a[0]) / (b[0] - a[0]);
+        return a[1] + (b[1] - a[1]) * part;
+      }
+    }
+    return last[1];
   }
   function curve(points, scale) {
     return Object.keys(points).map(function (k) { return [Math.min(parseFloat(k) / scale, 1), points[k]]; })
