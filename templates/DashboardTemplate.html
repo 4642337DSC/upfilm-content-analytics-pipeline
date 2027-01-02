@@ -1751,7 +1751,9 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
   }
   function curve(points, scale) {
     return Object.keys(points).map(function (k) { return [Math.min(parseFloat(k) / scale, 1), points[k]]; })
-      .filter(function (p) { return known(p[1]); }).sort(function (a, b) { return a[0] - b[0]; });
+      .filter(function (p) { return known(p[1]); }).sort(function (a, b) { return a[0] - b[0]; })
+      // Facebook rounds up, so its last second can lie past the end of the video.
+      .filter(function (p, i, all) { return !i || p[0] > all[i - 1][0]; });
   }
 
   function meter(p, text, percent, extra) {
