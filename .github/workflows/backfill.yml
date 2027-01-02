@@ -32,7 +32,6 @@ on:
           - shared-posts-preview
           - duplicate-rows-preview
           - clean-duplicate-rows
-          - create-video-analysis-db
 
 jobs:
   backfill:

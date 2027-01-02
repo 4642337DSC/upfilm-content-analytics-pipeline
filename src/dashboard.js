@@ -99,61 +99,6 @@ export function buildVideoDetail(page) {
 // Reads the fields the dashboard needs (view counts, per-platform URLs,
 // transcript) that the sync path's parseNotionRow doesn't - kept separate
 // so the sync path isn't carrying fields it never uses.
-// Stage 2 (Claude) scoring output, keyed by the Video Analysis row's "Video"
-// relation target - null (not five nulls) when a row hasn't been scored yet
-// (Hook Score absent), so the dashboard can tell "not scored" apart from
-// "scored zero" and skip rendering the section entirely for the former.
-export function claudeScoresOrNull(props) {
-  var hookScore = numOrNull(props['Hook Score']);
-  if (hookScore === null) return null;
-  return {
-    hookScore: hookScore,
-    structureScore: numOrNull(props['Structure Score']),
-    formatScore: numOrNull(props['Format Score']),
-    pacingScore: numOrNull(props['Pacing Score']),
-    ctaScore: numOrNull(props['CTA Score']),
-    overallNotes: richTextToString(props['Overall Notes']) || null,
-    performanceNotes: richTextToString(props['Performance Notes']) || null,
-    reusablePattern: richTextToString(props['Reusable Pattern']) || null
-  };
-}
-
-// Reads every completed (this pipeline version's) Video Analysis row once
-// and keys the result by the linked Video page's id, rather than querying
-// per-video - the DB is small enough (one row per analyzed video) that a
-// single full scan is simpler and cheaper than N relation lookups.
-//
-// A row only ever gets created once Gemini's Stage 1 extraction has run
-// (both createDraftAnalysis and createFullAnalysis in videoAnalysisNotion.js
-// always write 'Raw Extraction' up front) - so a videoPageId simply being a
-// key in this map means "Gemini extracted it", independent of whether
-// Claude has scored it yet. The value is null for extracted-but-not-yet-
-// scored rows and the scores object once Claude has run, so callers can
-// tell "not extracted at all" (key absent) apart from "extracted, not
-// scored" (key present, value null) apart from "fully scored" (value set).
-export async function fetchVideoAnalysisByVideoPageId(cfg) {
-  var map = {};
-  if (!cfg.VIDEO_ANALYSIS_DATABASE_ID) return map;
-  var cursor = null;
-  do {
-    var payload = {
-      page_size: 100,
-      filter: { property: 'Pipeline Version', select: { equals: cfg.PIPELINE_VERSION } }
-    };
-    if (cursor) payload.start_cursor = cursor;
-    var data = await queryNotionDatabase(cfg, cfg.VIDEO_ANALYSIS_DATABASE_ID, payload);
-    if (data.object === 'error') throw new Error('Video Analysis query failed: ' + data.message);
-    (data.results || []).forEach(function (page) {
-      var props = page.properties;
-      var relation = props['Video'] && props['Video'].relation;
-      var videoPageId = relation && relation[0] ? relation[0].id : null;
-      if (videoPageId) map[videoPageId] = claudeScoresOrNull(props);
-    });
-    cursor = data.has_more ? data.next_cursor : null;
-  } while (cursor);
-  return map;
-}
-
 // Tip-aware property filter for one option name (select vs multi_select).
 function tipEquals(cfg, name) {
   return cfg.TIP_PROPERTY_TYPE === 'select'
@@ -185,8 +130,6 @@ export function buildDashboardLongFilter(cfg) {
 export async function fetchDashboardRows(cfg, thumbMap) {
   var out = [];
   var details = {};
-  var pageIdByCod = {};
-  var rowByCod = {};
   var cursor = null;
   do {
     var payload = {
@@ -200,32 +143,11 @@ export async function fetchDashboardRows(cfg, thumbMap) {
       var row = buildDashboardRow(cfg, page, thumbMap);
       if (row) {
         out.push(row);
-        if (row[1]) {
-          details[row[1]] = buildVideoDetail(page);
-          pageIdByCod[row[1]] = page.id;
-          rowByCod[row[1]] = row;
-        }
+        if (row[1]) details[row[1]] = buildVideoDetail(page);
       }
     });
     cursor = data.has_more ? data.next_cursor : null;
   } while (cursor);
-
-  // Appended onto the fixed 14-element row (rather than folded into
-  // buildDashboardRow) since these two flags depend on the Video Analysis
-  // DB, which is only fetched here, after every dashboard row already
-  // exists - same "row[1]" cod-matching this function already does for
-  // details/pageIdByCod above. Every row gets both flags (true/false, not
-  // just present-when-true) so the template's fixed-position RAW array
-  // indexing stays reliable for every row.
-  var analysisByPageId = await fetchVideoAnalysisByVideoPageId(cfg);
-  Object.keys(pageIdByCod).forEach(function (cod) {
-    var pageId = pageIdByCod[cod];
-    var geminiExtracted = Object.prototype.hasOwnProperty.call(analysisByPageId, pageId);
-    details[cod].geminiExtracted = geminiExtracted;
-    var claude = analysisByPageId[pageId];
-    if (claude) details[cod].claude = claude;
-    rowByCod[cod].push(geminiExtracted, !!claude);
-  });
 
   out.sort(function (a, b) { return a[6] < b[6] ? -1 : a[6] > b[6] ? 1 : 0; }); // ascending by post date
   return { rows: out, details: details };

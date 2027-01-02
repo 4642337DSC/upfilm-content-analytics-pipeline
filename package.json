@@ -22,11 +22,7 @@
     "backfill:shared-posts-preview": "node scripts/preview-shared-posts.js",
     "backfill:duplicate-rows-preview": "node scripts/backfill-clean-duplicate-rows.js --preview",
     "backfill:clean-duplicate-rows": "node scripts/backfill-clean-duplicate-rows.js",
-    "backfill:clean-follower-snapshots": "node scripts/backfill-clean-follower-snapshots.js",
-    "backfill:create-video-analysis-db": "node scripts/backfill-create-video-analysis-db.js",
-    "analyze:videos": "node src/videoAnalysisPipeline.js",
-    "analyze:extract": "node src/videoAnalysisPipeline.js --extract-only",
-    "analyze:validate": "node src/videoAnalysisValidate.js"
+    "backfill:clean-follower-snapshots": "node scripts/backfill-clean-follower-snapshots.js"
   },
   "dependencies": {
     "sharp": "^0.35.3"
