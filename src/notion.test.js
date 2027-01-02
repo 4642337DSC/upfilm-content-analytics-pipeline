@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildShortsFilter, buildUpdatePayloads, queryNotionDatabase, writeMonthlyViews, writeFollowerSnapshots,
+  buildShortsFilter, buildUpdatePayloads, queryNotionDatabase, writeDailyViews, writeMonthlyViews, writeFollowerSnapshots,
   shouldWriteMonth, settleSharedPosts, parseNotionRow, postDateOf, notionTiming
 } from './notion.js';
 
@@ -118,6 +118,7 @@ function fakeNotion(t, pages, opts) {
     var body = JSON.parse(options.body);
     if (/\/query$/.test(url)) {
       calls.queries++;
+      if (opts && opts.queryError) return new Response(JSON.stringify({ object: 'error', status: 400, code: 'validation_error', message: opts.queryError }), { status: 400 });
       if (calls.queries <= limited) return new Response(JSON.stringify({ object: 'error', code: 'rate_limited', message: 'You have been rate limited' }), { status: 429 });
       return new Response(JSON.stringify({ object: 'list', results: pages, has_more: false }));
     }
@@ -151,6 +152,18 @@ test('writeMonthlyViews never creates a row when the lookup keeps failing', asyn
   var calls = fakeNotion(t, [monthPage('a', '2024-01', 90, '2026-12-01')], { rateLimitedQueries: 99 });
   await assert.rejects(writeMonthlyViews(CFG, 'YouTube', 'api', { '2024-01': 100 }), /rate limited/);
   assert.deepEqual([calls.created, calls.updated], [[], []]);
+});
+
+test('writeDailyViews creates the first rows of a platform the database has never had', async (t) => {
+  var calls = fakeNotion(t, [], { queryError: 'select option "TikTok" not found for property "Platform".' });
+  await writeDailyViews({ NOTION_TOKEN: 't', DAILY_VIEWS_DATABASE_ID: 'daily' }, 'TikTok', 'api', { '2026-12-31': 5, '2027-01-01': 0 });
+  assert.deepEqual(calls.created.map((p) => [p.Platform.select.name, p.Date.date.start, p.Views.number]), [['TikTok', '2026-12-31', 5], ['TikTok', '2027-01-01', 0]]);
+});
+
+test('writeDailyViews creates nothing when the lookup is refused for another reason', async (t) => {
+  var calls = fakeNotion(t, [], { queryError: 'Could not find property with name or id: Platform' });
+  await assert.rejects(writeDailyViews({ NOTION_TOKEN: 't', DAILY_VIEWS_DATABASE_ID: 'daily' }, 'TikTok', 'api', { '2026-12-31': 5 }), /Could not look up/);
+  assert.deepEqual(calls.created, []);
 });
 
 test('writeMonthlyViews updates the newest of two duplicate rows', async (t) => {

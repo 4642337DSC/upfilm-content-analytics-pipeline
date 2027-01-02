@@ -282,6 +282,9 @@ async function fetchDatedRows(cfg, db, platform, from, to) {
     };
     if (cursor) payload.start_cursor = cursor;
     var data = await queryNotionDatabase(cfg, db.id, payload);
+    // Notion refuses to filter by an option the database has never had. That is
+    // a definite "no rows yet", and the first write adds the option.
+    if (data.object === 'error' && /select option .* not found/i.test(data.message || '')) return byDate;
     if (data.object === 'error') throw new Error('Could not look up existing ' + platform + ' rows: ' + data.message);
     (data.results || []).forEach(function (page) {
       var row = readDatedRow(page, db.dateProperty, db.valueProperty);
