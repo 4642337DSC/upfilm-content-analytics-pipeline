@@ -52,6 +52,7 @@ var HARMLESS = [
   /^Daily Views backfill complete/,
   /^TikTok account (not )?found/,
   /^TikTok: \d+ posts listed from Zernio/,
+  /^TikTok daily views: (\d+ days read from Zernio|(reconnect the account in Zernio|not available) \([\w ]{1,30}\))/,
   /^\nWould newly link \d+ row\(s\)/,
   /^YouTube OAuth not configured/,
   /^FB_PAGE_ID\/FB_PAGE_ACCESS_TOKEN not configured/

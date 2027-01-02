@@ -245,3 +245,19 @@ test('buildUpdatePayloads empties a released row, but only properties the page h
     'YouTube': { number: 1500 }
   });
 });
+
+test('buildUpdatePayloads writes TikTok watch data only into columns the database has', () => {
+  var cfg = { YT_FIELD_NAME: 'YouTube', FB_FIELD_NAME: 'Facebook', IG_FIELD_NAME: 'Instagram', TT_FIELD_NAME: 'TikTok' };
+  function payload(propertyNames, extra) {
+    var result = Object.assign({ row: { pageId: 'a', propertyNames: propertyNames }, views: 9, hookRate: 60, avgWatchPct: 20, avgWatchTimeS: 11.4, retention: { 0: 1, 3: 0.6 } }, extra);
+    return buildUpdatePayloads(cfg, [], { results: [] }, null, null, { results: [result] }).a;
+  }
+  assert.deepEqual(payload(['TikTok']), { TikTok: { number: 9 } });
+  var all = ['TikTok', 'TT Hook Rate', 'TT Avg Watch %', 'TT Avg Watch Time (s)', 'TT Retention Graph'];
+  assert.deepEqual(payload(all), {
+    TikTok: { number: 9 }, 'TT Hook Rate': { number: 60 }, 'TT Avg Watch %': { number: 20 }, 'TT Avg Watch Time (s)': { number: 11.4 },
+    'TT Retention Graph': { rich_text: [{ text: { content: '{"0":1,"3":0.6}' } }] }
+  });
+  // Nothing reported this time: what was saved before stays.
+  assert.deepEqual(payload(all, { hookRate: null, avgWatchPct: null, avgWatchTimeS: null, retention: null }), { TikTok: { number: 9 } });
+});

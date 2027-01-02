@@ -74,7 +74,7 @@ export async function syncAllViews() {
     try { ig = await syncInstagram(cfg, rows, durationByPageId); } catch (e) { console.log('Instagram sync failed: ' + e); }
   }
   if (tiktokEnabled) {
-    try { tt = await syncTikTok(cfg, rows); } catch (e) { console.log('TikTok sync failed: ' + e); }
+    try { tt = await syncTikTok(cfg, rows, durationByPageId); } catch (e) { console.log('TikTok sync failed: ' + e); }
   }
 
   await writeUpdates(cfg, rows, yt, fb, ig, tt);
@@ -182,7 +182,7 @@ export async function syncAllViews() {
   } catch (e) { console.log('Monthly views sync failed: ' + e); }
 
   try {
-    await syncDailyViews(cfg, { fbEnabled: fbEnabled, ytEnabled: ytEnabled });
+    await syncDailyViews(cfg, { fbEnabled: fbEnabled, ytEnabled: ytEnabled, tiktokEnabled: tiktokEnabled });
   } catch (e) { console.log('Daily views sync failed: ' + e); }
 
   var dashboardData = null;

@@ -180,6 +180,11 @@ button.p-row:hover { background: #131318; }
 .t td { white-space: nowrap; }
 .t td.num { color: #fff; font-size: 20px; font-weight: 700; }
 .t thead th { font-size: 14px; color: var(--dim); }
+/* On a small laptop, numbers in the millions would touch their neighbours. */
+@media (min-width: 1161px) and (max-width: 1340px) {
+  #short-form .t td { font-size: 14.5px; padding-left: 8px; }
+  #short-form .t td.num { font-size: 17px; }
+}
 .t thead button { min-height: 32px; white-space: nowrap; }
 .t thead button:hover, .t thead [aria-sort] button { color: #fff; }
 .t tbody tr.open { cursor: pointer; }
@@ -441,7 +446,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
           <div class="tools center"><div class="sets" id="benchSets"></div></div>
         </div>
         <div id="benchTable"></div>
-        <p class="note">Hook rate counts viewers past 3 seconds on YouTube and Instagram, and past 6 seconds on Facebook, so don’t compare it between platforms.</p>
+        <p class="note">Hook rate counts viewers past 3 seconds on YouTube, Instagram and TikTok, and past 6 seconds on Facebook, so don’t compare Facebook’s with the rest.</p>
       </section>
     </div>
   </main>
@@ -470,7 +475,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
   // { platform: { followers } }, today's count.
   var AUDIENCE = /*__AUDIENCE_DATA__*/;
   // { platform: { "2026-12-31": views } } from each platform's own analytics.
-  // TikTok has no such API. A missing day means "not known", never zero.
+  // A missing day means "not known", never zero.
   var DAILY_VIEWS = /*__DAILY_VIEWS_DATA__*/;
   // { platform: { "2026-12-31": followers } }, TikTok included.
   var FOLLOWER_SNAPSHOTS = /*__FOLLOWER_SNAPSHOTS_DATA__*/;
@@ -482,7 +487,6 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
   ];
   var NAME = {};
   PLATFORMS.forEach(function (p) { NAME[p.key] = p.label; });
-  var DAILY_KEYS = ["fb", "yt", "ig"];
   var ALL_KEYS = ["fb", "yt", "ig", "tt"];
   var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   var WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -501,7 +505,8 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
   // one just finished until the new one has a month behind it.
   var YEAR = yearOf(END - 30);
 
-  function yearSuffix(day) { return yearOf(day) === yearOf(END) ? "" : " " + yearOf(day); }
+  // Left out for the last ten months, so December isn't spelled out in January.
+  function yearSuffix(day) { return yearOf(day) === yearOf(END) || (day < END && day > END - 300) ? "" : " " + yearOf(day); }
   function shortDate(day) { return Number(toIso(day).slice(8)) + " " + MONTHS[monthOf(day)].slice(0, 3) + yearSuffix(day); }
   function longDate(day) { return Number(toIso(day).slice(8)) + " " + MONTHS[monthOf(day)] + " " + yearOf(day); }
 
@@ -606,7 +611,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
   var DAILY = series(DAILY_VIEWS, function () { return true; });
   // A follower count of 0 is a failed reading (TikTok's first sync gave one).
   var FOLLOWERS = series(FOLLOWER_SNAPSHOTS, function (v) { return v > 0; });
-  var DAILY_LIVE = DAILY_KEYS.filter(function (k) { return DAILY[k].first !== undefined; });
+  var DAILY_LIVE = ALL_KEYS.filter(function (k) { return DAILY[k].first !== undefined; });
   var HAS_LIFETIME = SHORTS.some(function (r) { return r.total > 0; });
   var START = Math.min.apply(null, DAILY_LIVE.map(function (k) { return DAILY[k].first; })
     .concat(SHORTS.map(function (r) { return r.day; }), END - 29));
@@ -721,7 +726,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
     ALL_KEYS.forEach(function (k) {
       now[k] = was[k] = null;
       if (lifetime) posted.forEach(function (v) { if (known(v[k])) now[k] = (now[k] || 0) + v[k]; });
-      else if (k !== "tt") {
+      else {
         now[k] = sumDaily(k, r.a, r.b);
         // Only a complete earlier period and a complete current one compare.
         if (state.range !== "all" && comparable(k, r, days)) was[k] = sumDaily(k, r.a - days, r.a - 1);
@@ -747,6 +752,10 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
     // Platforms that should be part of the comparison but can't be.
     var relevant = active.filter(function (k) { return DAILY[k].first !== undefined && (o.now[k] !== null || sumDaily(k, r.a - o.days, r.a - 1) !== null); });
     var gaps = relevant.filter(function (k) { return o.was[k] === null; });
+    // TikTok only hands over its last three months. Rather than lose every
+    // longer comparison to that, it is left out of them, and the text says so.
+    var without = gaps.length === 1 && gaps[0] === "tt" && relevant.length > 1;
+    if (without) gaps = [];
     var before = relevant.reduce(function (sum, k) { return sum + (o.was[k] || 0); }, 0);
     var change;
     if (!withNow.length) {
@@ -758,7 +767,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
       change = [h("b", null, "No comparison yet."), " " + (late.length ? "Earlier " + listNames(late, "and") + " data is incomplete."
         : gaps.length ? listNames(gaps, "and") + " data is incomplete for these dates." : "")];
     } else {
-      change = [h("b", null, percentChange(total, before)), " on the " + (o.days === 1 ? "day" : o.days + " days") + " before, which had " + num(before)];
+      change = [h("b", null, percentChange(total - (without ? o.now.tt || 0 : 0), before)), " on the " + (o.days === 1 ? "day" : o.days + " days") + " before, which had " + num(before) + (without ? ". TikTok isn’t compared, as its earlier numbers are incomplete." : "")];
     }
 
     keepFocus($("hero"), function () {
@@ -781,8 +790,8 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
         var followers = AUDIENCE[k] ? AUDIENCE[k].followers : null;
         var hint = null, stale = false;
         if (!o.lifetime) {
-          if (k === "tt") hint = known(followers) || HAS_LIFETIME ? "Doesn’t share daily views" : "Not connected yet";
-          else if (d.first === undefined) hint = "Not connected yet";
+          // The totals per video can be there without the daily numbers.
+          if (d.first === undefined) hint = known(followers) || SHORTS.some(function (r) { return r[k] > 0; }) ? "No daily views yet" : "Not connected yet";
           else if (d.last < Math.min(o.range.b, END) - LATE) { hint = "No data since " + shortDate(d.last); stale = true; }
         }
         var empty = hint && o.now[k] === null;
@@ -1111,7 +1120,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
         h("button", { type: "button", class: "name", onclick: function (e) { e.stopPropagation(); openVideo(r); } }, r.name),
         h("span", { class: "sub" }, h("span", null, r.cod), r.link && h("a", { href: r.link, target: "_blank", rel: "noopener noreferrer", "aria-label": "Open " + r.name + " on its platform", onclick: function (e) { e.stopPropagation(); } }, "Open"))));
     } },
-    { key: "day", label: "Posted", width: 8.5, className: "quiet", cell: function (r) { return shortDate(r.day); } },
+    { key: "day", label: "Posted", width: 9.5, className: "quiet", cell: function (r) { return shortDate(r.day); } },
     { key: "durationS", label: "Length", width: 5.5, className: "quiet", cell: function (r) { return length(r.durationS); } }]
       .concat(platformColumns(7.2), [TOTAL_COLUMN]);
     // Which shorts have a transcript, and how far their video analysis is.
@@ -1391,14 +1400,15 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
   function retentionPanel(r, detail) {
     var lines = [], capped = false;
     // YouTube's curve is keyed by the part of the video played (0 to 1),
-    // Facebook's by second, and that one stops after about 40 seconds
-    // however long the video is.
+    // TikTok's and Facebook's by second, and Facebook's stops after about 40
+    // seconds however long the video is.
     if (detail.yt && detail.yt.retention) lines.push({ key: "yt", points: curve(detail.yt.retention, 1) });
     if (detail.fb && detail.fb.retention && detail.durationS) {
       var fb = curve(detail.fb.retention, detail.durationS);
       lines.push({ key: "fb", points: fb });
       capped = detail.durationS > 41 && fb.length > 0 && fb[fb.length - 1][0] < 0.99;
     }
+    if (detail.tt && detail.tt.retention && detail.durationS) lines.push({ key: "tt", points: curve(detail.tt.retention, detail.durationS) });
     lines = lines.filter(function (l) { return l.points.length; });
     if (!lines.length) return h("p", { class: "dim" }, "No retention curve for this video.");
     var most = roundUp(Math.max(1, Math.max.apply(null, [].concat.apply([], lines.map(function (l) { return l.points.map(function (p) { return p[1]; }); })))));
@@ -1430,8 +1440,10 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
     return [h("p", { class: "dim" }, "Where the average viewer stopped, in a video " + length(detail.durationS) + " long."), rows.map(function (p) {
       var d = detail[p.key], percent = known(d.avgWatchPct) ? d.avgWatchPct : d.avgWatchTimeS / detail.durationS * 100;
       return meter(p, d.avgWatchTimeS.toFixed(1) + "s, " + Math.round(percent) + "%", percent, difference(r, p.key, metricOf("avgWatchPct")));
-    }), h("p", { class: "note" }, "TikTok doesn’t share watch time.")];
+    }), missingOnTikTok(r, detail, "avgWatchTimeS") && h("p", { class: "note" }, "TikTok has no watch time for this video.")];
   }
+
+  function missingOnTikTok(r, detail, key) { return r.tt > 0 && !(detail.tt && known(detail.tt[key])); }
 
   function hookPanel(r, detail) {
     var rows = PLATFORMS.filter(function (p) { return detail[p.key] && known(detail[p.key].hookRate); });
@@ -1439,7 +1451,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
       rows.map(function (p) {
         return meter(p, "past " + (p.key === "fb" ? 6 : 3) + " seconds: " + Math.round(detail[p.key].hookRate) + "%", detail[p.key].hookRate, difference(r, p.key, metricOf("hookRate")));
       }),
-      h("p", { class: "note" }, rows.length ? "Viewers who stayed past the hook. Facebook counts from 6 seconds, so it isn’t comparable. TikTok doesn’t share this." : "No hook rate for this video.")];
+      h("p", { class: "note" }, rows.length ? "Viewers who stayed past the hook. Facebook counts from 6 seconds, so it isn’t comparable." + (missingOnTikTok(r, detail, "hookRate") ? " TikTok has none for this video." : "") : "No hook rate for this video.")];
   }
 
   // The notes are one point per line, or in older rows one paragraph.

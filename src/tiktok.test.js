@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toCandidate, matchOnlyPostOfDay, syncTikTok } from './tiktok.js';
+import { toCandidate, matchOnlyPostOfDay, syncTikTok, fetchTikTokDailyViews } from './tiktok.js';
+import { publicLogLine } from './private.js';
 
 test('toCandidate maps a Zernio analytics post', function () {
   var c = toCandidate({
@@ -95,4 +96,54 @@ test('syncTikTok takes a post back from a long video and does not hand it out ag
   var report = await syncTikTok({ ZERNIO_API_KEY: 'k', ZERNIO_TIKTOK_ACCOUNT_ID: 'a' }, rows);
   assert.deepEqual(report.results.map(function (r) { return r.row.pageId; }), ['short']);
   assert.deepEqual(report.released.map(function (r) { return r.pageId; }), ['long']);
+});
+
+var ZERNIO = { ZERNIO_API_KEY: 'key', ZERNIO_TIKTOK_ACCOUNT_ID: 'acc' };
+function answer(t, status, body) {
+  var asked = [], printed = [];
+  t.mock.method(globalThis, 'fetch', async function (url) {
+    asked.push(new URL(url));
+    return { status: status, headers: new Map(), text: async function () { return JSON.stringify(body); } };
+  });
+  t.mock.method(console, 'log', function (line) { printed.push(line); });
+  return { asked: asked, printed: printed };
+}
+
+test('fetchTikTokDailyViews reads the account\'s views per day, a day of 0 included', async function (t) {
+  var seen = answer(t, 200, { metrics: { video_views: { total: 12, values: [{ date: '2026-12-30', value: 12 }, { date: '2026-12-31T00:00:00Z', value: 0 }, { date: '2027-01-01' }] } } });
+  var daily = await fetchTikTokDailyViews(ZERNIO, new Date('2026-10-06T10:00:00Z'), new Date('2027-01-02T10:00:00Z'));
+  assert.deepEqual(daily, { '2026-12-30': 12, '2026-12-31': 0 });
+  assert.equal(seen.asked[0].pathname, '/api/v1/analytics/tiktok/account-insights');
+  assert.deepEqual(Object.fromEntries(seen.asked[0].searchParams), { accountId: 'acc', metrics: 'video_views', metricType: 'time_series', fromDate: '2026-10-06', toDate: '2027-01-02' });
+});
+
+test('fetchTikTokDailyViews says when the account has to be reconnected, and never reports that as zero', async function (t) {
+  var old = answer(t, 200, { metrics: {}, unavailableMetrics: [{ metric: 'video_views', reason: 'unsupported_metric', message: 'secret detail' }] });
+  assert.equal(await fetchTikTokDailyViews(ZERNIO, new Date(), new Date()), null);
+  assert.equal(old.printed[0], 'TikTok daily views: reconnect the account in Zernio (unsupported_metric)');
+  assert.equal(publicLogLine(old.printed[0]), old.printed[0]);
+});
+
+test('fetchTikTokDailyViews gives up quietly on any other refusal', async function (t) {
+  var refused = answer(t, 402, { error: 'billing' });
+  assert.equal(await fetchTikTokDailyViews(ZERNIO, new Date(), new Date()), null);
+  assert.equal(refused.printed[0], 'TikTok daily views: not available (HTTP 402)');
+  assert.equal(publicLogLine(refused.printed[0]), refused.printed[0]);
+});
+
+test('toCandidate reads watch time and the retention curve, and takes 0 or empty as not reported', function () {
+  function watch(analytics) {
+    return toCandidate({ platformPostUrl: 'https://www.tiktok.com/@x/video/1', publishedAt: '2026-12-30T10:00:00Z', analytics: Object.assign({ views: 9 }, analytics) }).stats.watch;
+  }
+  assert.deepEqual(watch({ igReelsAvgWatchTime: 11400, videoDurationSeconds: 57, retentionCurve: { 0: 1, 2: 0.7, 4: 0.5, 57: 0.12345 } }),
+    { avgWatchTimeS: 11.4, durationS: 57, hookRate: 60, retention: { 0: 1, 2: 0.7, 4: 0.5, 57: 0.123 } });
+  assert.deepEqual(watch({ igReelsAvgWatchTime: 0, videoDurationSeconds: null, retentionCurve: {} }),
+    { avgWatchTimeS: null, durationS: null, hookRate: null, retention: null });
+});
+
+test('syncTikTok takes the length from YouTube when Zernio has none', async function (t) {
+  answer(t, 200, { posts: [{ platformPostUrl: 'https://www.tiktok.com/@x/video/7', publishedAt: '2026-12-30T10:00:00Z', content: 'x', analytics: { views: 9, igReelsAvgWatchTime: 15000 } }] });
+  var report = await syncTikTok(ZERNIO, [row('a', '2026-12-30', { tiktokUrl: 'https://www.tiktok.com/@x/video/7' })], { a: 60 });
+  assert.equal(report.results[0].avgWatchPct, 25);
+  assert.equal(report.results[0].avgWatchTimeS, 15);
 });

@@ -5,7 +5,7 @@ import { isPrivateClient } from './private.js';
 import { escapeHtml, displayName, rubikFontFaces, upfilmLogo, clientLogoHtml } from './brand.js';
 
 var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-var PLATFORM_NAMES = { fb: 'Facebook', yt: 'YouTube', ig: 'Instagram' };
+var PLATFORM_NAMES = { fb: 'Facebook', yt: 'YouTube', ig: 'Instagram', tt: 'TikTok' };
 // YouTube's own numbers arrive a few days late, so only a longer silence
 // means that a connection has dropped.
 var STALE_AFTER_DAYS = 7;
@@ -20,7 +20,7 @@ function dayAndMonth(iso) {
 
 // What the clients index shows for one client, taken from the data its
 // dashboard was just built from. Views are the platforms' own daily numbers,
-// so TikTok, which has none, is not in them.
+// so a platform without them is not counted.
 export function buildClientCard(name, data, today) {
   var yesterday = addDays(today, -1);
   var months = [];

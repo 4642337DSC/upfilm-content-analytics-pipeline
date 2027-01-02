@@ -88,7 +88,10 @@ export function buildVideoDetail(page) {
     },
     tt: {
       likes: numOrNull(props['TT Likes']), comments: numOrNull(props['TT Comments']),
-      shares: numOrNull(props['TT Shares']), saves: numOrNull(props['TT Saves'])
+      shares: numOrNull(props['TT Shares']), saves: numOrNull(props['TT Saves']),
+      hookRate: numOrNull(props['TT Hook Rate']), avgWatchPct: numOrNull(props['TT Avg Watch %']),
+      avgWatchTimeS: numOrNull(props['TT Avg Watch Time (s)']),
+      retention: retentionOrNull(props['TT Retention Graph'])
     }
   };
 }
@@ -341,7 +344,7 @@ export function fetchDashboardMonthlyViews(cfg) {
 }
 
 export function fetchDashboardDailyViews(cfg) {
-  return fetchDatedSeries(cfg, cfg.DAILY_VIEWS_DATABASE_ID, 'Daily Views', 'Date', 'Views', ['yt', 'fb', 'ig'], 10);
+  return fetchDatedSeries(cfg, cfg.DAILY_VIEWS_DATABASE_ID, 'Daily Views', 'Date', 'Views', ['yt', 'fb', 'ig', 'tt'], 10);
 }
 
 export function fetchDashboardFollowerSnapshots(cfg) {
@@ -404,7 +407,7 @@ export async function buildDashboard(cfg, thumbMap, outDir) {
   try { audience = await fetchDashboardAudience(cfg); } catch (e) { console.log('Audience dashboard fetch failed: ' + e); }
   var monthly = { yt: {}, fb: {}, ig: {}, tt: {} };
   try { monthly = await fetchDashboardMonthlyViews(cfg); } catch (e) { console.log('Monthly views dashboard fetch failed: ' + e); }
-  var daily = { yt: {}, fb: {}, ig: {} };
+  var daily = { yt: {}, fb: {}, ig: {}, tt: {} };
   try { daily = await fetchDashboardDailyViews(cfg); } catch (e) { console.log('Daily views dashboard fetch failed: ' + e); }
   var followerSnapshots = { yt: {}, fb: {}, ig: {}, tt: {} };
   try { followerSnapshots = await fetchDashboardFollowerSnapshots(cfg); } catch (e) { console.log('Follower snapshots dashboard fetch failed: ' + e); }

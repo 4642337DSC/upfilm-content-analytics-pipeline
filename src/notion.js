@@ -583,7 +583,7 @@ function platformFields(cfg) {
     yt: { url: 'YouTube URL', text: 'YT Retention Graph', numbers: [cfg.YT_FIELD_NAME, 'Duration (s)', 'YT Likes', 'YT Comments', 'YT Hook Rate', cfg.RETENTION_WINDOW_FIELD_NAME, 'YT Avg Watch %', 'YT Avg Watch Time (s)', 'YT Retention vs Similar'] },
     fb: { url: 'Facebook URL', text: 'FB Retention Graph', numbers: [cfg.FB_FIELD_NAME, 'FB Likes', 'FB Hook Rate', 'FB Avg Watch %', 'FB Avg Watch Time (s)'] },
     ig: { url: 'Instagram URL', numbers: [cfg.IG_FIELD_NAME, 'IG Likes', 'IG Comments', 'IG Saves', 'IG Shares', 'IG Hook Rate', 'IG Avg Watch %', 'IG Avg Watch Time (s)'] },
-    tt: { url: 'TikTok URL', numbers: [cfg.TT_FIELD_NAME, 'TT Likes', 'TT Comments', 'TT Shares', 'TT Saves'] }
+    tt: { url: 'TikTok URL', text: 'TT Retention Graph', numbers: [cfg.TT_FIELD_NAME, 'TT Likes', 'TT Comments', 'TT Shares', 'TT Saves', 'TT Hook Rate', 'TT Avg Watch %', 'TT Avg Watch Time (s)'] }
   };
 }
 
@@ -679,6 +679,13 @@ export function buildUpdatePayloads(cfg, rows, yt, fb, ig, tt) {
       setNum(props, 'TT Comments', r.comments);
       setNum(props, 'TT Shares', r.shares);
       setNum(props, 'TT Saves', r.saves);
+      // Newer columns, which a client's database may not have yet. Naming one
+      // that doesn't exist would make Notion reject the views as well.
+      function has(name) { return r.row.propertyNames && r.row.propertyNames.indexOf(name) !== -1; }
+      if (has('TT Hook Rate')) setNum(props, 'TT Hook Rate', r.hookRate);
+      if (has('TT Avg Watch %')) setNum(props, 'TT Avg Watch %', r.avgWatchPct);
+      if (has('TT Avg Watch Time (s)')) setNum(props, 'TT Avg Watch Time (s)', r.avgWatchTimeS);
+      if (r.retention && has('TT Retention Graph')) props['TT Retention Graph'] = { rich_text: [{ text: { content: JSON.stringify(r.retention) } }] };
     });
   }
 

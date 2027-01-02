@@ -27,13 +27,13 @@ test('buildClientCard shows the last twelve months, which on 1 January are those
   var card = buildClientCard('MIRADEX', {
     rows: [short('A', '2026-05-01', 5), short('B', '2026-06-01', 50), short('OLD', '2025-06-01', 900)],
     audience: { yt: { followers: 10 }, fb: { followers: 5 } },
-    daily: { yt: { '2025-12-31': 7, '2026-01-01': 1, '2026-12-30': 2 }, fb: { '2026-12-31': 4 }, ig: {} }
+    daily: { yt: { '2025-12-31': 7, '2026-01-01': 1, '2026-12-30': 2 }, fb: { '2026-12-31': 4 }, ig: {}, tt: { '2026-12-31': 20 } }
   }, '2027-01-01');
 
   assert.equal(card.months.length, 12);
   assert.equal(card.months[0].month, '2026-01');
   assert.equal(card.months[11].month, '2026-12');
-  assert.equal(card.total, 7);
+  assert.equal(card.total, 27);
   assert.equal(card.followers, 15);
   assert.deepEqual(card.thumbs, ['thumbs/B.jpg', 'thumbs/A.jpg']);
   assert.equal(card.stale, null, 'a day or two of reporting delay is normal');
